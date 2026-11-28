@@ -61,6 +61,7 @@
 #include "../../style/color.hpp"
 #include "../../style/style.hpp"
 #include "../../style/theme.hpp"
+#include "look.hpp"
 
 namespace maya {
 
@@ -269,7 +270,7 @@ private:
             }
             auto starters_card = (v(starter_rows)
                                   | padding(0, 2, 0, 2)
-                                  | border(BorderStyle::Round)
+                                  | border(look::shape().frame)
                                   | bcolor(muted)).build();
             rows.push_back(h(spacer(), starters_card, spacer()));
             rows.push_back(blank());

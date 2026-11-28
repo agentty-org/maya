@@ -25,6 +25,7 @@
 #include "maya/widget/agentty/html.hpp"
 
 #include "maya/widget/agentty/markdown/streaming_internal.hpp"
+#include "maya/widget/agentty/look.hpp"
 
 namespace maya {
 
@@ -1861,7 +1862,7 @@ Element StreamingMarkdown::render_tail_inner(std::string_view tail) const {
         }
         auto builder = detail::vstack()
             .align_self(Align::Stretch)
-            .border(BorderStyle::Round)
+            .border(look::shape().frame)
             .border_color(colors::code_border())
             .padding(0, 1, 0, 1);
         if (!lang.empty()) {

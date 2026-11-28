@@ -23,6 +23,7 @@
 #include "../../style/style.hpp"
 #include "../../style/theme.hpp"
 #include "panel.hpp"
+#include "look.hpp"
 
 namespace maya {
 
@@ -101,7 +102,7 @@ public:
         return vstack()
             .padding(1, 2)
             .min_width(Dimension::fixed(48))
-            .border(BorderStyle::Round)
+            .border(look::shape().frame)
             .border_color(cfg_.accent)
             .border_text(cfg_.frame_title, BorderTextPos::Top, BorderTextAlign::Center)
             (v(std::move(rows)).build());
@@ -134,7 +135,7 @@ private:
                                                       .style = Style{}.with_fg(cfg_.code_path),
                                                       .wrap = TextWrap::Wrap}})
                                 | padding(0, 1)
-                                | border(BorderStyle::Round)
+                                | border(look::shape().frame)
                                 | bcolor(cfg_.code_path)).build());
                 break;
             case K::Option:

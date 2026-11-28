@@ -74,6 +74,11 @@ core/anim_clock.hpp: atomic
 # on nothing, and maya's core can't use jaal::once (tests/seam.sh).
 terminal/terminal.hpp: atomic call_once
 terminal/input.hpp: atomic
+# The look's shape: an index into a constexpr table, published by the UI
+# thread with one relaxed store and read by widget builds (including the
+# markdown worker). The table is immutable; only the index moves, the same
+# publish-by-swap as the theme above.
+widget/agentty/look.hpp: atomic
 
 # ── The markdown async result slot ───────────────────────────────────────
 # The parse itself runs on maya::exec (jaal's pool); markdown.hpp keeps the

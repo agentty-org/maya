@@ -29,6 +29,15 @@ enum class BorderStyle : uint8_t {
     Classic,        ///< +-+|+-+|   ASCII-only fallback.
     Arrow,          ///< ↑→↓←       Arrow characters on each side.
     Dashed,         ///< ╭┄╮┆╯┄╰┆   Rounded corners + triple-dash edges.
+    /// A FILLED card, not a frame: the box is painted in a surface colour
+    /// and its one-cell edge is drawn in half-blocks of that colour
+    /// (▗▄▖ ▐ ▌ ▝▀▘), so it reads as a solid panel with soft edges and no
+    /// lines. Same geometry as any border. The painter picks the fill
+    /// (paint_box.cpp: card_fill); where it can't be measured it falls
+    /// back to Round.
+    Card,
+    /// A solid half-block bar (▌ ▐ ▀ ▄): an accent stripe, e.g. a left rail.
+    Bar,
 };
 
 // ============================================================================
@@ -127,6 +136,22 @@ struct BorderChars {
                 "\u256F", "\u2504", "\u2570",  // ╯ ┄ ╰
                 "\u2506"                        // ┆
             };
+
+        case BorderStyle::Card:
+            return {
+                "\u2597", "\u2584", "\u2596",  // ▗ ▄ ▖
+                "\u258C",                       // ▌
+                "\u2598", "\u2580", "\u259D",  // ▘ ▀ ▝
+                "\u2590"                        // ▐
+            };
+
+        case BorderStyle::Bar:
+            return {
+                "\u259B", "\u2580", "\u259C",  // ▛ ▀ ▜
+                "\u2590",                       // ▐
+                "\u259F", "\u2584", "\u2599",  // ▟ ▄ ▙
+                "\u258C"                        // ▌
+            };
     }
     __builtin_unreachable();
 }
@@ -179,6 +204,12 @@ struct BorderCodepoints {
         case BorderStyle::Dashed:
             return {U'\u256D', U'\u2504', U'\u256E', U'\u2506',
                     U'\u256F', U'\u2504', U'\u2570', U'\u2506'};
+        case BorderStyle::Card:
+            return {U'\u2597', U'\u2584', U'\u2596', U'\u258C',
+                    U'\u2598', U'\u2580', U'\u259D', U'\u2590'};
+        case BorderStyle::Bar:
+            return {U'\u259B', U'\u2580', U'\u259C', U'\u2590',
+                    U'\u259F', U'\u2584', U'\u2599', U'\u258C'};
     }
     __builtin_unreachable();
 }

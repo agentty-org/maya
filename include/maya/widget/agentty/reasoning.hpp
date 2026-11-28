@@ -67,6 +67,7 @@
 #include "markdown.hpp"
 #include "spinner.hpp"
 #include "../gradient.hpp"       // detail::lerp_color — theme-safe per-char blend
+#include "look.hpp"
 
 namespace maya {
 
@@ -380,7 +381,7 @@ private:
             // the rail a one-column gutter from the content.
             box.layout.padding = Edges<int>{0, 0, 0, 1};
             box.border = BorderConfig{
-                .style  = BorderStyle::Bold,                // ┃ heavier = a "rail"
+                .style  = look::shape().rail,               // the turn rail, in the chosen shape
                 .sides  = BorderSides{false, false, false, true}, // left only
                 .colors = BorderColors{
                     .left = live_ ? rail_color()

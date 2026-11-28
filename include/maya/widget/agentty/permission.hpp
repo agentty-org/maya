@@ -23,6 +23,7 @@
 #include "markdown.hpp"   // syntax_line_runs
 
 #include <optional>
+#include "look.hpp"
 
 namespace maya {
 
@@ -168,7 +169,7 @@ public:
         }
 
         return (dsl::v(std::move(rows))
-            | dsl::border(BorderStyle::Round)
+            | dsl::border(look::shape().frame)
             | dsl::bcolor(accent)
             | dsl::btext(" \xe2\x9a\xa0 needs your ok ",
                          BorderTextPos::Top, BorderTextAlign::Start)

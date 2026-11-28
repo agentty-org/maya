@@ -28,6 +28,7 @@
 #include "../../style/theme.hpp"
 #include "file_change.hpp"   // the record only, not the FileChanges widget
 #include "scrollbar.hpp"
+#include "look.hpp"
 
 namespace maya {
 
@@ -226,7 +227,7 @@ public:
             body.push_back(detail::fit_row(std::move(foot)));
         }
         return (v(std::move(body))
-                | border(BorderStyle::Round)
+                | border(look::shape().frame)
                 | bcolor(cfg_.border_color)
                 | padding(0, 1)
                ).build();
@@ -310,7 +311,7 @@ private:
         row.push_back({hint("^A", " keep all", cfg_.accept_color), 3});
         row.push_back({hint("^X", " undo all", cfg_.reject_color), 2});
         return (v(detail::fit_row(std::move(row)).build())
-                | border(BorderStyle::Round)
+                | border(look::shape().frame)
                 | bcolor(cfg_.border_color)
                 | padding(0, 1)
                ).build();

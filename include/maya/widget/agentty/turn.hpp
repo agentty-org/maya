@@ -59,6 +59,7 @@
 #include "checkpoint_divider.hpp"
 #include "markdown.hpp"
 #include "permission.hpp"
+#include "look.hpp"
 
 namespace maya {
 
@@ -313,7 +314,7 @@ private:
 
         Element rail = maya::detail::box()
             .direction(FlexDirection::Row)
-            .border(BorderStyle::Bold, cfg.rail_color)
+            .border(look::shape().rail, cfg.rail_color)
             .border_sides({.top = false, .right = false,
                            .bottom = false, .left = true})
             .padding(0, 0, 0, 2)

@@ -29,6 +29,7 @@
 #include "../../style/border.hpp"
 #include "../../style/color.hpp"
 #include "../../style/style.hpp"
+#include "look.hpp"
 
 namespace maya {
 
@@ -152,7 +153,7 @@ struct PeekCard {
             rows.push_back(Element{TextElement{.content = ""}});
 
         auto box = detail::vstack()
-            .border(BorderStyle::Round)
+            .border(look::shape().frame)
             .border_color(frame)
             .border_text(" " + cfg.label + " ", BorderTextPos::Top, BorderTextAlign::Start)
             .padding(0, 1)

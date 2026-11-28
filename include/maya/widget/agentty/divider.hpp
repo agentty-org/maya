@@ -36,7 +36,9 @@ public:
     operator Element() const { return build(); }
 
     [[nodiscard]] Element build() const {
-        auto ch = get_border_chars(cfg_.line).top;
+        // None draws no line: the row stays (same height), blank.
+        auto ch = cfg_.line == BorderStyle::None ? std::string_view{" "}
+                                                 : get_border_chars(cfg_.line).top;
         if (ch.empty()) ch = "─";
 
         // Use ComponentElement to fill available width

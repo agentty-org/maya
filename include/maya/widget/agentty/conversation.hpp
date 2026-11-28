@@ -30,6 +30,7 @@
 
 #include "activity_indicator.hpp"
 #include "turn.hpp"
+#include "look.hpp"
 
 namespace maya {
 
@@ -282,12 +283,15 @@ private:
             std::string line;
             constexpr int kIndent = 3;
             for (int i = 0; i < kIndent; ++i) line += ' ';
-            for (int i = kIndent; i < w; ++i) line += "\xe2\x94\x80"; // ─
+            // Filled shape: no rule, the gap alone separates turns.
+            const char* ch = look::filled() ? " " : "\xe2\x94\x80";   // ─
+            for (int i = kIndent; i < w; ++i) line += ch;
             return text(std::move(line),
                         Style{}.with_fg(Color::slot(ThemeSlot::Muted)).with_dim()).build();
         })
         .hash_id(CacheIdBuilder{}
             .add(std::string_view{"maya.conversation.divider"})
+            .add(static_cast<std::uint64_t>(look::filled()))
             .build());
     }
 };

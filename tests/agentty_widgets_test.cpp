@@ -12,6 +12,7 @@
 
 #include "doctest/doctest.h"
 
+#include <maya/dsl.hpp>
 #include <maya/print.hpp>
 #include <maya/widget/agentty/look.hpp>
 #include <maya/widget/agentty/rows.hpp>
@@ -87,6 +88,28 @@ TEST_CASE("rows: each kind is the row it names") {
     CHECK(rows::wrap("aaa bbb ccc", 7).size() == 2);
     CHECK(rows::wrap(std::string(10, 'z'), 4).size() == 3);
     CHECK(rows::wrap("", 4).size() == 1);
+}
+
+TEST_CASE("shapes: switching never moves a row") {
+    // Every shape must lay out the same: a frame is one cell each side in
+    // all of them, so the scrollback ledger and frozen rows stay valid.
+    using namespace look;
+    auto card = [] {
+        return render_to_string(dsl::vstack().border(shape().frame).padding(0, 1, 0, 1)(
+                                    dsl::text("a tool card").build(), dsl::text("two rows").build()).build(), 40);
+    };
+    set_shape("classic");
+    const auto base = lines_of(card());
+    for (const auto& s : kShapes) {
+        set_shape(s.name);
+        const auto got = lines_of(card());
+        CHECK_MESSAGE(got.size() == base.size(), s.name);
+        for (std::size_t i = 0; i < got.size() && i < base.size(); ++i)
+            CHECK_MESSAGE(string_width(got[i]) == string_width(base[i]), s.name);
+    }
+    set_shape("");
+    CHECK(shape().name == "classic");
+    CHECK(shape_index("no-such-shape") == 0);   // an unknown name falls back
 }
 
 TEST_CASE("RunTranscript: plain words only off a colour tty") {

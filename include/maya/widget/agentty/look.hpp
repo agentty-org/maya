@@ -33,13 +33,18 @@
 // Every ink is a theme SLOT, resolved at paint time: a stored Element keeps
 // following a live theme switch.
 
+#include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
+#include "../../style/border.hpp"
 #include "../../style/color.hpp"
 #include "../../style/style.hpp"
 #include "../../style/theme.hpp"
+
+namespace maya::render_detail { void clear_component_cache() noexcept; }
 
 namespace maya::look {
 
@@ -338,5 +343,113 @@ inline constexpr char rquote[] = "\xe2\x80\x9d";  // ”
     return on;
 }
 } // namespace mark
+
+// ── shape: the frames around everything ────────────────────────────────────────────────────────
+// ink/tone/mark say what colour, weight and symbol a ROLE has. A
+// SHAPE says what the frames around everything have: the box a tool card,
+// the composer, a panel sit in; the rail down a turn; the prompt you type
+// after. Picked by the user (Appearance → Shape) and read by every widget
+// at build time, so switching repaints the live screen the way a theme
+// does; what is already in the terminal's scrollback keeps its frames
+// (appearance settings are forward-only).
+//
+// Every glyph is one column, so a shape never moves a cell: geometry,
+// wrapping and truncation are identical across them. Add a shape here and
+// it appears in the picker; nothing outside this folder changes.
+struct Shape {
+    std::string_view name;         // the setting's value, "classic"
+    std::string_view blurb;        // one line for the picker
+    BorderStyle frame;             // cards, panels, menus, the changes strip
+    BorderStyle composer;          // the input box
+    BorderStyle rule;              // the hairline inside the composer (None = a blank row)
+    BorderStyle rail;              // down the side of a turn / reasoning
+    const char* prompt;            // "❯ "   before the first input line
+    const char* more;              // "┊ "   before the lines after it
+    const char* cursor;            // "❯ "   the focused option in a menu
+};
+
+inline constexpr Shape kShapes[] = {
+    {"classic", "rounded frames, a heavy rail",
+     BorderStyle::Round, BorderStyle::Round, BorderStyle::Dashed, BorderStyle::Bold,
+     "\xe2\x9d\xaf ", "\xe2\x94\x8a ", "\xe2\x9d\xaf "},                     // ❯ ┊ ❯
+    {"heavy", "bold frames everywhere, high contrast",
+     BorderStyle::Bold, BorderStyle::Bold, BorderStyle::Single, BorderStyle::Bold,
+     "\xe2\x96\xb6 ", "\xe2\x94\x87 ", "\xe2\x96\xb6 "},                     // ▶ ┇ ▶
+    {"sharp", "square corners and thin lines, like a blueprint",
+     BorderStyle::Single, BorderStyle::Single, BorderStyle::Single, BorderStyle::Single,
+     "\xe2\x80\xba ", "\xe2\x94\x82 ", "\xe2\x80\xba "},                     // › │ ›
+    {"retro", "double lines, a mainframe at night",
+     BorderStyle::Double, BorderStyle::Double, BorderStyle::Double, BorderStyle::Double,
+     "\xc2\xbb ", "\xe2\x95\x91 ", "\xc2\xbb "},                              // » ║ »
+    {"gui", "filled panels and solid accent bars, no lines",
+     BorderStyle::Card, BorderStyle::Card, BorderStyle::None, BorderStyle::Bar,
+     "\xe2\x80\xba ", "  ", "\xe2\x96\xb8 "},                               // › (blank) ▸
+    {"ascii", "plain +-| frames, for fonts without box drawing",
+     BorderStyle::Classic, BorderStyle::Classic, BorderStyle::Classic, BorderStyle::Classic,
+     "> ", ": ", "> "},
+};
+inline constexpr std::size_t kShapeCount = sizeof(kShapes) / sizeof(kShapes[0]);
+
+namespace detail {
+inline std::atomic<std::uint8_t>& shape_slot() noexcept {
+    static std::atomic<std::uint8_t> s{0};
+    return s;
+}
+} // namespace detail
+
+// The shape in force. Classic until a host publishes another.
+[[nodiscard]] inline const Shape& shape() noexcept {
+    const auto i = detail::shape_slot().load(std::memory_order_relaxed);
+    return kShapes[i < kShapeCount ? i : 0];
+}
+// Index of a shape by name; empty or unknown is classic (an older build
+// reading a newer shape's name falls back instead of failing).
+[[nodiscard]] constexpr std::size_t shape_index(std::string_view name) noexcept {
+    for (std::size_t i = 0; i < kShapeCount; ++i)
+        if (kShapes[i].name == name) return i;
+    return 0;
+}
+inline void set_shape(std::string_view name) noexcept {
+    const auto want = static_cast<std::uint8_t>(shape_index(name));
+    // A changed shape changes the cells of built components, which the
+    // renderer caches by hash: drop them, so nothing on the live screen
+    // keeps the old frames. (What is already in the terminal's scrollback
+    // stays as it was: appearance is forward-only.)
+    if (detail::shape_slot().exchange(want, std::memory_order_relaxed) != want)
+        render_detail::clear_component_cache();
+}
+// Does this shape draw filled panels instead of lines? Widgets that have a
+// line of their own (a status bar's rules, a turn separator) ask this and
+// draw a surface instead, in the same rows.
+[[nodiscard]] inline bool filled() noexcept { return shape().frame == BorderStyle::Card; }
+
+// The separator between a line number and its line: " │ ", or three blank
+// columns when the shape is filled (the gutter reads by its tint instead).
+[[nodiscard]] inline std::string_view gutter() noexcept {
+    return filled() ? std::string_view{"   "} : std::string_view{" \xe2\x94\x82 "};
+}
+
+// The next shape in the picker's order, by name (for a cycling setting).
+[[nodiscard]] constexpr std::string_view next_shape(std::string_view name) noexcept {
+    return kShapes[(shape_index(name) + 1) % kShapeCount].name;
+}
+
+namespace detail {
+consteval bool shapes_are_one_column() {
+    for (const auto& s : kShapes) {
+        for (const char* g : {s.prompt, s.more, s.cursor}) {
+            // ASCII char or one UTF-8 sequence, then exactly one space.
+            std::size_t n = 0;
+            while (g[n] != '\0') ++n;
+            const unsigned char c = static_cast<unsigned char>(g[0]);
+            const std::size_t lead = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+            if (n != lead + 1 || g[lead] != ' ') return false;
+        }
+    }
+    return kShapes[0].name == "classic";
+}
+}
+static_assert(detail::shapes_are_one_column(),
+              "a shape's prompt/more/cursor must be one glyph and a space, and classic first");
 
 } // namespace maya::look

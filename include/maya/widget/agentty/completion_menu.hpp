@@ -28,6 +28,7 @@
 #include "../../style/color.hpp"
 #include "../../style/style.hpp"
 #include "../sym_kind.hpp"
+#include "look.hpp"
 
 namespace maya {
 
@@ -93,7 +94,7 @@ struct CompletionMenu {
         }
 
         return maya::detail::box()
-            .border(BorderStyle::Round)
+            .border(look::shape().frame)
             .border_color(theme.border)
             .padding(0, 1, 0, 1)
             (dsl::v(std::move(col)).build());

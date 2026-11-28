@@ -355,6 +355,9 @@ constexpr layout::Justify map_justify(Justify j) noexcept {
 
 // ── painters ────────────────────────────────────────────────────────────
 void paint_border(Canvas& canvas, const BorderConfig& border, const Rect& rect, uint16_t style_id);
+// Same, with the border's title(s) in their own style (a card's tab).
+void paint_border_titled(Canvas& canvas, const BorderConfig& border, const Rect& rect,
+                         uint16_t style_id, uint16_t text_style_id);
 
 // What an element's painter needs: where it landed, and where to draw.
 struct PaintCtx {

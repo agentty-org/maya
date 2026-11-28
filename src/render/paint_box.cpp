@@ -1,5 +1,6 @@
 // src/render/paint_box.cpp — a box: hit region, background, border, children, scroll.
 #include "render_internal.hpp"
+#include "maya/style/theme.hpp"
 
 namespace maya {
 namespace render_detail {
@@ -25,8 +26,37 @@ void paint_box(const PaintCtx& c, const BoxElement& node) {
             {node.hit_id, ax, ay, aw, ah});
     }
 
+    // 0b. A CARD is a filled panel, not a frame: its fill is the colour it
+    //     sits on, tinted a little toward its border colour (so a tool card
+    //     reads in its category's hue), and its one-cell edge is half-blocks
+    //     of that fill. Same geometry as any border, so switching to it
+    //     never moves a row. Where the colours can't be measured (no RGB
+    //     theme and the terminal never reported its background) it falls
+    //     back to a rounded frame.
+    std::optional<Color> card_fill;
+    const std::optional<Color> outer_bg = node.style.bg ? node.style.bg : ambient_bg();
+    std::optional<Color> edge_color;
+    {
+        const auto& bc = node.border.colors;
+        edge_color = bc.top ? bc.top : bc.left ? bc.left : bc.right ? bc.right : bc.bottom;
+        if (!edge_color) edge_color = node.style.fg;
+    }
+    if (node.has_border() && node.border.style == BorderStyle::Card) {
+        const Theme& th = theme::live();
+        const LitColor base = theme::measure(
+            th.resolve(outer_bg ? *outer_bg : Color::slot(ThemeSlot::Background)), /*as_bg=*/true);
+        const LitColor tow = theme::measure(
+            th.resolve(edge_color ? *edge_color : Color::slot(ThemeSlot::Text)), /*as_bg=*/false);
+        if (base.has_channels() && tow.has_channels()) {
+            auto mix = [](int a, int b) { return static_cast<std::uint8_t>(a + (b - a) * 11 / 100); };
+            card_fill = Color::rgb(mix(base.r(), tow.r()), mix(base.g(), tow.g()), mix(base.b(), tow.b()));
+        }
+    }
+
     // 1. Fill background if the box has a bg color.
-    if (node.style.bg.has_value()) {
+    if (card_fill) {
+        canvas.fill(abs_rect, U' ', pool.intern(Style{}.with_bg(*card_fill)));
+    } else if (node.style.bg.has_value()) {
         uint16_t bg_style_id = pool.intern(
             Style{}.with_bg(*node.style.bg));
         canvas.fill(abs_rect, U' ', bg_style_id);
@@ -38,10 +68,35 @@ void paint_box(const PaintCtx& c, const BoxElement& node) {
     //     TextElement visitor — so glyphs can't punch terminal-
     //     default holes in the fill painted above. RAII: restores
     //     the enclosing ambient when this lambda returns.
-    AmbientBgScope ambient_scope(node.style.bg);
+    AmbientBgScope ambient_scope(card_fill ? card_fill : node.style.bg);
+    // Inside a card, an ordinary frame (a code block's box) must take the
+    // card's fill or its glyphs punch holes in it. Scoped to cards so a
+    // frame anywhere else paints exactly as before.
+    struct InCard {
+        bool prev;
+        explicit InCard(bool on) : prev(in_card()) { if (on) in_card() = true; }
+        ~InCard() { in_card() = prev; }
+        static bool& in_card() { thread_local bool b = false; return b; }
+    } in_card_scope{card_fill.has_value()};
 
     // 2. Draw border.
-    if (node.has_border()) {
+    if (node.has_border() && node.border.style == BorderStyle::Card) {
+        if (card_fill) {
+            // Edges: the fill's colour as ink, on what the card sits on.
+            Style edge = Style{}.with_fg(*card_fill);
+            if (outer_bg) edge = edge.with_bg(*outer_bg);
+            // A title sits ON the card: a tab rising out of its top edge.
+            Style title = Style{}.with_bg(*card_fill).with_bold();
+            if (edge_color) title = title.with_fg(*edge_color);
+            paint_border_titled(canvas, node.border, abs_rect, pool.intern(edge), pool.intern(title));
+        } else {
+            BorderConfig round = node.border;
+            round.style = BorderStyle::Round;
+            Style bs = node.style;
+            if (edge_color) bs = bs.with_fg(*edge_color);
+            paint_border(canvas, round, abs_rect, pool.intern(bs));
+        }
+    } else if (node.has_border()) {
         Style border_style = node.style;
         // The border paints in one style, so take the first side that states
         // a colour. Reading only `top` left a left-only rail (reasoning's ┃)
@@ -53,6 +108,8 @@ void paint_box(const PaintCtx& c, const BoxElement& node) {
                                       : bc.bottom; c.has_value()) {
             border_style = border_style.with_fg(*c);
         }
+        if (!border_style.bg && InCard::in_card() && ambient_bg())
+            border_style = border_style.with_bg(*ambient_bg());
         uint16_t border_style_id = pool.intern(border_style);
         paint_border(canvas, node.border, abs_rect, border_style_id);
     }

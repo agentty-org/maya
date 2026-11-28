@@ -49,6 +49,7 @@
 #include "../../style/style.hpp"
 #include "../../style/theme.hpp"
 #include "markdown.hpp"   // syntax_line_runs
+#include "look.hpp"
 
 namespace maya {
 
@@ -1149,12 +1150,13 @@ private:
             const std::size_t num_off = content.size();
             content += numbuf;
             const std::size_t pipe_off = content.size();
-            content += " \xe2\x94\x82 ";   // " │ "  (5 bytes)
+            const std::string_view pipe_glyph = look::gutter();   // " │ ", or blank when filled
+            content += pipe_glyph;
 
             std::vector<StyledRun> runs;
             runs.push_back({lead_off, lead_len, hi ? hi_arrow_st : gutter_st});
             runs.push_back({num_off,  numlen,   gutter_st});
-            runs.push_back({pipe_off, 5,        pipe_st});
+            runs.push_back({pipe_off, pipe_glyph.size(), pipe_st});
             const std::size_t code_off = content.size();
             content += ln;
             if (!ln.empty()) {
@@ -2859,14 +2861,15 @@ private:
         const std::size_t marker_off = 0;
         out.append(marker);
         const std::size_t pipe_off = out.size();
-        out += " \xe2\x94\x82 ";   // " │ "  (UTF-8 5 bytes, 3 cols)
+        const std::string_view pipe_glyph = look::gutter();   // 3 cols either way
+        out += pipe_glyph;
         const std::size_t content_off = out.size();
         out.append(content);
 
         std::vector<StyledRun> runs;
         if (!marker.empty())
             runs.push_back({marker_off, marker.size(), marker_style});
-        runs.push_back({pipe_off, 5, pipe_style});
+        runs.push_back({pipe_off, pipe_glyph.size(), pipe_style});
         if (!content.empty()) {
             // Output colouring first (when on), the search needle on top.
             if (cfg_.colorize && content_style.fg) {

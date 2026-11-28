@@ -15,6 +15,7 @@
 #include <cstdlib>
 
 #include "maya/style/theme.hpp"
+#include "maya/widget/agentty/look.hpp"
 
 namespace maya {
 
@@ -699,7 +700,7 @@ std::vector<Element> Panel::render_menu(const Menu& m) const {
         // up whether or not a row is focused. Without the placeholder the
         // whole list shifted by two columns as the cursor moved, which reads
         // as the options twitching rather than the cursor moving.
-        put(sel ? "\xe2\x9d\xaf " : "  ", Style{}.with_fg(th.cursor));
+        put(sel ? look::shape().cursor : "  ", Style{}.with_fg(th.cursor));
         put(cur ? "\xe2\x97\x89 " : "\xe2\x97\x8b ",
             Style{}.with_fg(cur ? th.on : th.off));
         put(m.options[k], sel ? Style{}.with_fg(th.title).with_bold()
@@ -1480,7 +1481,7 @@ Element Panel::build() const {
         // The widget knows the terminal and knows its own chrome, so it
         // clamps itself. A floor that cannot be honoured is not a floor.
         .min_width(Dimension::fixed(clamped_min_width_for(cfg_.min_width)))
-        .border(BorderStyle::Round)
+        .border(look::shape().frame)
         .border_color(cfg_.accent)
         .border_text(cfg_.title, BorderTextPos::Top, BorderTextAlign::Center)
         (std::vector<Element>{v(std::move(stack)).build()});

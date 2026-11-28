@@ -33,6 +33,7 @@
 #include "../../style/style.hpp"
 #include "../../style/theme.hpp"
 #include "../../core/render_context.hpp"
+#include "look.hpp"
 
 namespace maya {
 
@@ -117,7 +118,7 @@ public:
 
         using namespace maya::dsl;
         return (v(std::move(rows))
-                | border(maya::BorderStyle::Round)
+                | border(maya::look::shape().frame)
                 | bcolor(accent)
                 | btext(std::move(title), maya::BorderTextPos::Top, maya::BorderTextAlign::Start)
                 | padding(0, 1, 0, 0)).build();

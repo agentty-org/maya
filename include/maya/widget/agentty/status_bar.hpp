@@ -49,6 +49,7 @@
 #include "title_chip.hpp"
 #include "token_stream_sparkline.hpp"
 #include "../../style/theme.hpp"
+#include "look.hpp"
 
 namespace maya {
 
@@ -151,6 +152,16 @@ public:
         // host clears `status_banner.text` and the activity row
         // returns. Five-row layout collapses to three rows now that
         // ShortcutRow is gone (shortcuts moved to the welcome screen).
+        // Filled shape: the same three rows as one panel -- its top and
+        // bottom edges are the card's half-blocks, tinted by the phase, so
+        // the bar reads as a solid strip rather than two rules.
+        if (look::filled()) {
+            Element row = (cfg_.status_banner.text.empty() ? activity_row() : toast_row())
+                          | height(1) | overflow(Overflow::Hidden);
+            return vstack()
+                .border(BorderStyle::Card, pcolor)
+                .border_sides(BorderSides::horizontal())(std::move(row));
+        }
         std::vector<Element> rows;
         rows.reserve(3);
         rows.push_back(PhaseAccent{{.color = pcolor,

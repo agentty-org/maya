@@ -41,6 +41,7 @@
 #include "../../style/theme.hpp"
 
 #include "tool_body_preview.hpp"
+#include "look.hpp"
 
 namespace maya {
 
@@ -226,7 +227,7 @@ public:
         // structural guard against that escape hatch.
         auto box = vstack()
             .align_self(Align::Stretch)
-            .border(BorderStyle::Round)
+            .border(look::shape().frame)
             .padding(0, 1, 0, 1)
             .border_color(cfg_.border_color)
             .border_text(cfg_.title, BorderTextPos::Top, BorderTextAlign::Start)
@@ -383,7 +384,7 @@ private:
                         event_connector_color(cfg_.events[i + 1].status);
                     rows.push_back(h(
                         text("   "),
-                        text("\xe2\x94\x82", Style{}.with_fg(next_cc).with_dim())
+                        text(look::filled() ? " " : "\xe2\x94\x82", Style{}.with_fg(next_cc).with_dim())
                     ).build());
                 }
                 return;
@@ -435,7 +436,7 @@ private:
             const Color next_cc = event_connector_color(cfg_.events[i + 1].status);
             rows.push_back(h(
                 text("   "),
-                text("\xe2\x94\x82", Style{}.with_fg(next_cc).with_dim())
+                text(look::filled() ? " " : "\xe2\x94\x82", Style{}.with_fg(next_cc).with_dim())
             ).build());
         }
     }
@@ -514,7 +515,7 @@ private:
                                           : Style{}.with_fg(cc).with_dim();
         Element body_rule = h(
             text("   "),
-            text("\xe2\x94\x82  ", stripe_st)
+            text(look::filled() ? "   " : "\xe2\x94\x82  ", stripe_st)
         ).build();
 
         // Body rows sit on a panel a shade off the canvas, faintly tinted

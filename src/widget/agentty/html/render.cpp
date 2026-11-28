@@ -18,6 +18,7 @@
 #include "maya/element/builder.hpp"
 #include "maya/element/text.hpp"
 #include "maya/style/style.hpp"
+#include "maya/widget/agentty/look.hpp"
 
 namespace maya::html {
 namespace {
@@ -307,7 +308,7 @@ private:
                                  .wrap = TextWrap::NoWrap}};
         return dsl::vstack()
             .align_self(Align::Stretch)
-            .border(BorderStyle::Round)
+            .border(look::shape().frame)
             .border_color(th_.border)
             .padding(0, 1, 0, 1)
             .overflow(Overflow::Hidden)(std::move(body));

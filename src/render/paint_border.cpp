@@ -14,6 +14,16 @@ void paint_border(
     const Rect& rect,
     uint16_t style_id)
 {
+    paint_border_titled(canvas, border, rect, style_id, style_id);
+}
+
+void paint_border_titled(
+    Canvas& canvas,
+    const BorderConfig& border,
+    const Rect& rect,
+    uint16_t style_id,
+    uint16_t title_id)
+{
     if (border.empty()) return;
 
     auto cp = get_border_codepoints(border.style);
@@ -111,7 +121,7 @@ void paint_border(
         }();
 
         text_x = std::clamp(text_x, x0 + 1, x1 - 1);
-        canvas.write_text(text_x, edge_y, content, style_id);
+        canvas.write_text(text_x, edge_y, content, title_id);
     };
 
     if (border.text.has_value())     paint_btext(*border.text);

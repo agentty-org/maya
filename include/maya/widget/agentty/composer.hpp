@@ -38,6 +38,7 @@
 #include "divider.hpp"
 #include "../../style/theme.hpp"
 #include "../../text/unicode_width.hpp"   // truncate_to_width: the label's cut
+#include "look.hpp"
 
 namespace maya {
 
@@ -382,8 +383,8 @@ public:
         Style prompt_style = (active || has_text || is_awaiting)
             ? Style{}.with_fg(box_color).with_bold()
             : Style{}.with_fg(box_color).with_dim();
-        auto prompt_chip  = text("\xe2\x9d\xaf ", prompt_style);              // ❯
-        auto continuation = text("\xe2\x94\x8a ", fg_dim_(muted));            // ┊
+        auto prompt_chip  = text(look::shape().prompt, prompt_style);
+        auto continuation = text(look::shape().more, fg_dim_(muted));
         auto blank_pre    = text("  ");
 
         std::vector<Element> body_rows;
@@ -789,12 +790,12 @@ public:
         // 2-col "❯ " prompt, so the rule's left end sits exactly under
         // the first body character. Right padding = 1 matches `inner`.
         auto rule = (Divider{DividerConfig{
-            .line       = BorderStyle::Dashed,
+            .line       = look::shape().rule,
             .line_style = Style{}.with_fg(box_color).with_dim(),
         }}.build() | padding(0, 1, 0, 3)).build();
 
         auto box = v(inner, std::move(rule), std::move(hint_element))
-                   | border(BorderStyle::Round)
+                   | border(look::shape().composer)
                    | bcolor(box_color)
                    // The box sits ON the canvas, so it carries the canvas
                    // colour. Without this it states a border and a border

@@ -36,6 +36,7 @@
 #include "markdown/highlight.hpp"
 #include "tab_strip.hpp"
 #include "tool_body_preview.hpp"   // diff_palette, terminal_color_level
+#include "look.hpp"
 
 namespace maya {
 
@@ -227,7 +228,7 @@ public:
 
         return (v(std::move(rows))
                 | padding(1, 2)
-                | border(BorderStyle::Round)
+                | border(look::shape().frame)
                 | bcolor(c.all_done ? c.success : c.accent)
                 | btext(" Review changes ", BorderTextPos::Top, BorderTextAlign::Start)
                ).build();

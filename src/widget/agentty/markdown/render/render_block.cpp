@@ -26,6 +26,7 @@
 #include "maya/widget/agentty/markdown.hpp"
 #include "maya/widget/agentty/markdown/internal.hpp"
 #include "maya/widget/agentty/markdown/tex_math_render.hpp"
+#include "maya/widget/agentty/look.hpp"
 
 namespace maya {
 
@@ -180,7 +181,7 @@ Element md_block_to_element(const md::Block& block) {
                     texmath::render_math(c.content, pal, /*display=*/true);
                 return detail::vstack()
                     .align_self(Align::Stretch)
-                    .border(BorderStyle::Round)
+                    .border(look::shape().frame)
                     .border_color(colors::code_border())
                     .padding(0, 1, 0, 1)
                     .border_text(" math ", BorderTextPos::Top,
@@ -199,7 +200,7 @@ Element md_block_to_element(const md::Block& block) {
             // settles.
             auto builder = detail::vstack()
                 .align_self(Align::Stretch)
-                .border(BorderStyle::Round)
+                .border(look::shape().frame)
                 .border_color(colors::code_border())
                 .padding(0, 1, 0, 1)
                 // NoWrap inside (syntax.cpp) means long lines extend
