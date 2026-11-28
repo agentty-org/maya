@@ -13,6 +13,7 @@
 #include "doctest/doctest.h"
 
 #include <maya/print.hpp>
+#include <maya/widget/agentty/look.hpp>
 #include <maya/widget/agentty/report.hpp>
 #include <maya/widget/agentty/run_transcript.hpp>
 #include <maya/widget/agentty/turn_lines.hpp>
@@ -42,6 +43,26 @@ std::vector<std::string> lines_of(const std::string& s) {
 }
 
 } // namespace
+
+TEST_CASE("look: facts map onto the axes, one hue per meaning") {
+    using namespace look;
+    // A family is an identity: never a status hue.
+    for (auto f : {ink::Family::Flagship, ink::Family::Workhorse, ink::Family::Fast,
+                   ink::Family::OpenAI, ink::Family::Unknown})
+        for (auto s : {ink::status_ok, ink::status_warn, ink::status_error})
+            CHECK(ink::family(f) != s);
+    // Edits are the brand action; the calm majority (reads) is a code ref.
+    CHECK(ink::tool(ink::ToolCat::Mutate) == ink::brand);
+    CHECK(ink::tool(ink::ToolCat::Inspect) == ink::code_path);
+    CHECK(ink::phase(ink::Phase::Awaiting) == ink::status_warn);
+    CHECK(std::string{mark::phase(ink::Phase::Awaiting)} == mark::warn);
+    // soft() never double-dims the muted ink.
+    CHECK_FALSE(tone::soft(ink::muted).dim);
+    CHECK(tone::soft(ink::brand).dim);
+    // Marks are the bytes they always were.
+    CHECK(std::string{mark::ok} == "\xe2\x9c\x93");
+    CHECK(std::string{mark::sep} == " \xc2\xb7 ");
+}
 
 TEST_CASE("RunTranscript: plain words only off a colour tty") {
     const RunTranscript t{{.styled = false, .rows = 40}};
