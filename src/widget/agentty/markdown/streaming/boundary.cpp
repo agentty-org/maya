@@ -575,6 +575,32 @@ size_t StreamingMarkdown::find_block_boundary() noexcept {
             }
 
             if (!in_fence) {
+                // Inside a RUN of link-reference definitions, each completed
+                // definition line commits as soon as the next one starts.
+                // Without this a 200-line reference list is one block that
+                // never sees a blank line, so the whole run sat in the live
+                // tail and every frame re-parsed all of it: O(N) per frame
+                // (md_cache_probe link_refs_200).
+                //
+                // Safe because the committed path strips ref defs LINE BY
+                // LINE (collect_ref_defs is line-local), so committing a run
+                // in pieces yields exactly what committing it whole does: no
+                // rows, the same ref map. Gated to a run that starts a block
+                // (blank line above, or the previous boundary) and continues
+                // with another `[`, so neither a paragraph above nor a title
+                // or text continuation below is split.
+                if (i > 0 && source_[i] == '[') {
+                    std::size_t ps = i - 1;           // start of the previous line
+                    while (ps > 0 && source_[ps - 1] != '\n') --ps;
+                    if (ps >= committed_ && (ps == last_boundary || has_blank_above(ps))) {
+                        const std::string_view prev{source_.data() + ps, i - ps};
+                        std::unordered_map<std::string, md::LinkRef> scratch;
+                        const std::string rest = md_detail::collect_ref_defs(prev, scratch);
+                        if (!scratch.empty()
+                            && rest.find_first_not_of(" \t\r\n") == std::string::npos)
+                            record(i);
+                    }
+                }
                 // Blank line: we're at the second '\n' of a \n\n pair
                 // (or source begins with '\n' at i == 0).  Default
                 // behaviour: commit up to and including the second '\n';

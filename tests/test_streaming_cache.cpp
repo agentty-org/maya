@@ -14,6 +14,7 @@
 //   - settle_drops_empty_tail_slot  (the "stray empty bordered box")
 //   - byte_by_byte_settle_matches_full_feed (cache-shape regression sweep)
 
+#include "maya/print.hpp"
 #include "maya/widget/agentty/markdown.hpp"
 #include "maya/element/element.hpp"
 #include "maya/element/text.hpp"   // string_width
@@ -256,6 +257,14 @@ static void byte_by_byte_settle_matches_full_feed() {
         "intro\n\n```\nx\n```\n\nouttro\n",
         "# heading\n\n- one\n- two\n\n> quote\n",
         "| a | b |\n|---|---|\n| 1 | 2 |\n\nafter\n",
+        // Link-reference runs commit line by line while streaming; the
+        // settled shape must not depend on it. Neighbours that must NOT
+        // be split: a paragraph above, a footnote def, a title line, text.
+        "See [a][1] and [b][2].\n\n[1]: https://a.example\n[2]: https://b.example\n[3]: https://c.example\n\nafter\n",
+        "para\n[1]: https://a.example\n[2]: https://b.example\n",
+        "[1]: https://a.example\n[^n]: a footnote\n[2]: https://b.example\n",
+        "[1]: https://a.example\n  \"a title\"\n[2]: https://b.example\n\nuse [x][1]\n",
+        "[1]: https://a.example\n[not a def] just text\n",
     };
     for (const auto& src : sources) {
         // Reference: full feed.
@@ -280,6 +289,16 @@ static void byte_by_byte_settle_matches_full_feed() {
                 std::string("byte-by-byte settled shape diverges from full-feed shape on '")
                 + preview + "': ref=" + shape_str(ref_shape)
                 + " inc=" + shape_str(inc_shape));
+        }
+        // Same cells, colour included: a link whose ref def committed in a
+        // separate piece must still resolve (and style) exactly the same.
+        const auto ref_txt = maya::render_to_string_ansi(ref.build(), 60);
+        const auto inc_txt = maya::render_to_string_ansi(inc.build(), 60);
+        if (ref_txt != inc_txt) {
+            std::string preview = src.size() > 40 ? src.substr(0, 40) + "..." : src;
+            for (auto& c : preview) if (c == '\n') c = '|';
+            throw std::runtime_error("byte-by-byte settled CELLS diverge from full feed on '"
+                                     + preview + "'");
         }
     }
 }
