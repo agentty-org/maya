@@ -14,6 +14,7 @@
 
 #include <maya/print.hpp>
 #include <maya/widget/agentty/look.hpp>
+#include <maya/widget/agentty/rows.hpp>
 #include <maya/widget/agentty/report.hpp>
 #include <maya/widget/agentty/run_transcript.hpp>
 #include <maya/widget/agentty/turn_lines.hpp>
@@ -62,6 +63,30 @@ TEST_CASE("look: facts map onto the axes, one hue per meaning") {
     // Marks are the bytes they always were.
     CHECK(std::string{mark::ok} == "\xe2\x9c\x93");
     CHECK(std::string{mark::sep} == " \xc2\xb7 ");
+}
+
+TEST_CASE("rows: each kind is the row it names") {
+    auto text = [](Element e, int w = 60) { return lines_of(render_to_string(e, w)); };
+    CHECK(text(rows::Position{.at = 2, .of = 40, .noun = "settings"}).at(0) == "  3/40 settings");
+    CHECK(text(rows::Position{.at = 0, .of = 3, .total = 40}).at(0) == "  1/3 of 40");
+    CHECK(text(rows::Window{.first = 11, .last = 40, .total = 300}).at(0)
+          == "  12\xe2\x80\x93" "40 / 300 lines");
+    CHECK(text(rows::Empty{"no thread matches"}).at(0) == "  no thread matches");
+    CHECK(text(rows::Command{.command = "npm test"}).at(0) == "$ npm test");
+    CHECK(text(rows::KeyAction{.key = "Esc", .action = "close", .margin = false}).at(0) == "Esc close");
+    // Numbered output: a first row has the number and a solid rail, a
+    // wrapped continuation a blank gutter and a dashed rail, both aligned.
+    const auto a = text(rows::OutputLine{.number = 7, .gutter = 2, .body = Span{"hello"}}).at(0);
+    const auto b = text(rows::OutputLine{.number = 0, .gutter = 2, .body = Span{"world"}}).at(0);
+    CHECK(a == "  7 \xe2\x94\x82 hello");
+    CHECK(b == "    \xe2\x94\x8a world");
+    CHECK(rows::OutputLine::chrome_width(2) == string_width(a) - string_width(std::string{"hello"}));
+    // A field windows long text around the caret and keeps one row.
+    CHECK(text(rows::Field{.label = "rename", .text = std::string(200, 'x'), .cursor = 150, .width = 30}).size() == 1);
+    // wrap: at spaces, hard-split a long token, never zero rows.
+    CHECK(rows::wrap("aaa bbb ccc", 7).size() == 2);
+    CHECK(rows::wrap(std::string(10, 'z'), 4).size() == 3);
+    CHECK(rows::wrap("", 4).size() == 1);
 }
 
 TEST_CASE("RunTranscript: plain words only off a colour tty") {
