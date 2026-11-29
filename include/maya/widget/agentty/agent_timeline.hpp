@@ -275,10 +275,23 @@ private:
     // panel is a hash-keyed component per settled call, exactly like the
     // framed path, so a settled call's cells never change and the live and
     // frozen builds agree.
+    //
+    // The whole turn's tool use is ONE filled card (tinted by the card's
+    // colour, its title on the top edge as a tab). Inside, each call is a
+    // header -- status icon, the tool name on a solid chip in its hue, its
+    // duration, then what it acted on -- and its output an inset panel
+    // nested in the card, a shade deeper in the same hue. Category stats
+    // open the card and the summary closes it, as in the framed timeline.
     [[nodiscard]] Element build_filled() const {
         using namespace dsl;
         std::vector<Element> rows;
-        rows.reserve(cfg_.events.size() * 2 + 2);
+        rows.reserve(cfg_.events.size() * 2 + 4);
+        // Present from the first frame whenever the host gives stats, so the
+        // card never gains a row above its live tail (same rule as framed).
+        if (!cfg_.stats.empty()) {
+            rows.push_back(stats_row());
+            rows.push_back(blank());
+        }
         for (std::size_t i = 0; i < cfg_.events.size(); ++i) {
             const auto& ev = cfg_.events[i];
             // Breathing room between calls (appended before the next one,
@@ -307,21 +320,41 @@ private:
         // One call's ✓ already says it finished; a summary row earns its
         // place only when it sums several. It is shown from the moment the
         // card has two calls, so a card never grows a row above its tail.
-        if (cfg_.footer && cfg_.events.size() > 1) rows.push_back(filled_footer(*cfg_.footer));
-        return (v(std::move(rows)) | grow(1.0f)).build();
+        if (cfg_.footer && cfg_.events.size() > 1) {
+            rows.push_back(blank());
+            rows.push_back(filled_footer(*cfg_.footer));
+        }
+        auto box = vstack()
+            .align_self(Align::Stretch)
+            .border(BorderStyle::Card, cfg_.border_color)
+            .padding(0, 1, 0, 1)
+            .overflow(Overflow::Hidden);
+        if (!cfg_.title.empty())
+            box = std::move(box).border_text(cfg_.title, BorderTextPos::Top, BorderTextAlign::Start);
+        if (!cfg_.title_end.empty())
+            box = std::move(box).border_text_end(cfg_.title_end, BorderTextPos::Top, BorderTextAlign::End);
+        return std::move(box)(std::move(rows));
     }
 
     static void filled_event(std::vector<Element>& out, const AgentTimelineEvent& ev,
                              bool terminal, int frame) {
         using namespace dsl;
         const bool active = !terminal;
-        const Style dst = Style{}.with_fg(Color::slot(ThemeSlot::Muted));
+        const Style dst = Style{}.with_fg(Color::slot(ThemeSlot::Text));
         Element detail_el = active && frame > 0 ? shimmer_text(ev.detail, dst, frame)
                                                 : detail_text(ev.detail, dst);
+        // Duration sits right after the chip (fixed width, so a running
+        // call's ticking time never slides the detail), coloured by how
+        // long it took. Left-placed: no spacer, so live and frozen agree.
+        Element dur = ev.elapsed_seconds > 0.0f
+            ? text(format_duration(ev.elapsed_seconds), Style{}.with_fg(duration_color(ev.elapsed_seconds)))
+                  .build()
+            : text("      ").build();
         out.push_back((h(
             status_icon(ev.status, frame) | shrink(0.0f),
             text(" ") | shrink(0.0f),
-            text(ev.name, name_style(ev.status, ev.category_color, true)) | nowrap | shrink(0.0f),
+            text(" " + ev.name + " ", chip_style(ev.status, ev.category_color)) | nowrap | shrink(0.0f),
+            h(std::move(dur)) | shrink(0.0f),
             text("  ") | shrink(0.0f),
             h(std::move(detail_el)) | shrink(1.0f)
         ) | grow(1.0f)).build());
@@ -353,10 +386,11 @@ private:
         if (body.kind == ToolBodyPreview::Kind::None) return;
         Element body_el = ToolBodyPreview{body}.build();
         if (auto* t = as_text(body_el); t && t->content.empty()) return;
+        // Nested in the outer card, so its fill is the card's fill tinted
+        // again toward the tool's hue: a deeper well for the output.
         out.push_back(vstack()
             .align_self(Align::Stretch)
-            .border(BorderStyle::Card, ev.status == AgentEventStatus::Failed
-                                           ? Color::slot(ThemeSlot::Error) : ev.category_color)
+            .border(BorderStyle::Card, chip_hue(ev.status, ev.category_color))
             .padding(0, 1, 0, 1)
             .overflow(Overflow::Hidden)(std::move(body_el)));
     }
