@@ -276,28 +276,23 @@ private:
     // framed path, so a settled call's cells never change and the live and
     // frozen builds agree.
     //
-    // The whole turn's tool use is ONE filled card (tinted by the card's
-    // colour, its title on the top edge as a tab). Inside, each call is its
-    // own inset panel nested in the card, a shade deeper in the call's hue:
-    // its header -- status icon, the tool name on a solid chip, its
-    // duration, then what it acted on -- opens the panel and its output
-    // fills the rest. Category stats open the card and the summary closes
-    // it, as in the framed timeline.
+    // No outer card: each call is its own filled panel in the turn's flow,
+    // tinted in the call's hue -- its header (status icon, the tool name on
+    // a solid chip, its duration, then what it acted on) opens the panel
+    // and its output fills the rest. A model mostly calls one tool per
+    // message, so a card per batch read as a stack of one-call boxes; with
+    // the calls themselves as the blocks, consecutive calls read as one
+    // list whichever batch they came in. Calls in a batch are spaced by
+    // one blank row, the same gap the Turn puts between batches.
     [[nodiscard]] Element build_filled() const {
         using namespace dsl;
         std::vector<Element> rows;
-        rows.reserve(cfg_.events.size() * 2 + 4);
-        // Present from the first frame whenever the host gives stats, so the
-        // card never gains a row above its live tail (same rule as framed).
-        if (!cfg_.stats.empty()) {
-            rows.push_back(stats_row());
-            rows.push_back(blank());
-        }
+        rows.reserve(cfg_.events.size() * 2 + 2);
         for (std::size_t i = 0; i < cfg_.events.size(); ++i) {
             const auto& ev = cfg_.events[i];
-            // No spacer between calls: one panel's lower half-block edge
-            // and the next one's upper edge already leave a full cell of
-            // card between them.
+            // Appended before the next call, so a live batch only ever
+            // grows at its bottom.
+            if (i > 0) rows.push_back(blank());
             const bool terminal = ev.status == AgentEventStatus::Done
                                || ev.status == AgentEventStatus::Failed
                                || ev.status == AgentEventStatus::Rejected
@@ -318,23 +313,10 @@ private:
                     .build();
             rows.push_back(Element{std::move(comp)});
         }
-        // One call's ✓ already says it finished; a summary row earns its
-        // place only when it sums several. It is shown from the moment the
-        // card has two calls, so a card never grows a row above its tail.
-        if (cfg_.footer && cfg_.events.size() > 1) {
-            rows.push_back(blank());
-            rows.push_back(filled_footer(*cfg_.footer));
-        }
-        auto box = vstack()
-            .align_self(Align::Stretch)
-            .border(BorderStyle::Card, cfg_.border_color)
-            .padding(0, 1, 0, 1)
-            .overflow(Overflow::Hidden);
-        if (!cfg_.title.empty())
-            box = std::move(box).border_text(cfg_.title, BorderTextPos::Top, BorderTextAlign::Start);
-        if (!cfg_.title_end.empty())
-            box = std::move(box).border_text_end(cfg_.title_end, BorderTextPos::Top, BorderTextAlign::End);
-        return std::move(box)(std::move(rows));
+        // No summary row: every call already shows its own status and
+        // duration, and a per-batch total would mark exactly the seam
+        // between batches this layout exists to hide.
+        return (v(std::move(rows)) | grow(1.0f)).build();
     }
 
     static void filled_event(std::vector<Element>& out, const AgentTimelineEvent& ev,
@@ -397,14 +379,6 @@ private:
             .border(BorderStyle::Card, chip_hue(ev.status, ev.category_color))
             .padding(0, 1, 0, 1)
             .overflow(Overflow::Hidden)(std::move(in)));
-    }
-
-    static Element filled_footer(const AgentTimelineFooter& f) {
-        using namespace dsl;
-        return (h(text(f.glyph + " ", Style{}.with_fg(f.color).with_bold()),
-                  text(f.text, Style{}.with_fg(f.color).with_bold()),
-                  text("  " + f.summary, Style{}.with_fg(Color::slot(ThemeSlot::Muted))))
-                | grow(1.0f)).build();
     }
 
     // ── Stats row: `E X E C U T E 1  ·  I N S P E C T 3`. Each category
