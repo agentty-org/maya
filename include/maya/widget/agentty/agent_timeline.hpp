@@ -277,11 +277,12 @@ private:
     // frozen builds agree.
     //
     // The whole turn's tool use is ONE filled card (tinted by the card's
-    // colour, its title on the top edge as a tab). Inside, each call is a
-    // header -- status icon, the tool name on a solid chip in its hue, its
-    // duration, then what it acted on -- and its output an inset panel
-    // nested in the card, a shade deeper in the same hue. Category stats
-    // open the card and the summary closes it, as in the framed timeline.
+    // colour, its title on the top edge as a tab). Inside, each call is its
+    // own inset panel nested in the card, a shade deeper in the call's hue:
+    // its header -- status icon, the tool name on a solid chip, its
+    // duration, then what it acted on -- opens the panel and its output
+    // fills the rest. Category stats open the card and the summary closes
+    // it, as in the framed timeline.
     [[nodiscard]] Element build_filled() const {
         using namespace dsl;
         std::vector<Element> rows;
@@ -294,9 +295,9 @@ private:
         }
         for (std::size_t i = 0; i < cfg_.events.size(); ++i) {
             const auto& ev = cfg_.events[i];
-            // Breathing room between calls (appended before the next one,
-            // so a live card only ever grows at its bottom).
-            if (i > 0) rows.push_back(blank().build());
+            // No spacer between calls: one panel's lower half-block edge
+            // and the next one's upper edge already leave a full cell of
+            // card between them.
             const bool terminal = ev.status == AgentEventStatus::Done
                                || ev.status == AgentEventStatus::Failed
                                || ev.status == AgentEventStatus::Rejected
@@ -340,6 +341,7 @@ private:
                              bool terminal, int frame) {
         using namespace dsl;
         const bool active = !terminal;
+        std::vector<Element> in;   // the call's panel, header first
         const Style dst = Style{}.with_fg(Color::slot(ThemeSlot::Text));
         Element detail_el = active && frame > 0 ? shimmer_text(ev.detail, dst, frame)
                                                 : detail_text(ev.detail, dst);
@@ -350,7 +352,7 @@ private:
             ? text(format_duration(ev.elapsed_seconds), Style{}.with_fg(duration_color(ev.elapsed_seconds)))
                   .build()
             : text("      ").build();
-        out.push_back((h(
+        in.push_back((h(
             status_icon(ev.status, frame) | shrink(0.0f),
             text(" ") | shrink(0.0f),
             text(" " + ev.name + " ", chip_style(ev.status, ev.category_color)) | nowrap | shrink(0.0f),
@@ -363,10 +365,10 @@ private:
         if (ev.children && !ev.children->empty()) {
             const Style dim_st = Style{}.with_fg(Color::slot(ThemeSlot::Muted));
             if (ev.children_hidden > 0)
-                out.push_back(text("  " + std::string{look::mark::more} + " "
-                                   + std::to_string(ev.children_hidden) + " earlier", dim_st).build());
+                in.push_back(text("  " + std::string{look::mark::more} + " "
+                                  + std::to_string(ev.children_hidden) + " earlier", dim_st).build());
             for (const auto& kid : *ev.children)
-                out.push_back((h(
+                in.push_back((h(
                     text("  ") | shrink(0.0f),
                     status_icon(kid.status, 0) | shrink(0.0f),
                     text(" ") | shrink(0.0f),
@@ -377,22 +379,24 @@ private:
         }
         if (active)
             for (const auto& line : ev.trailer)
-                out.push_back((h(text("  "), text(line, Style{}.with_fg(Color::slot(ThemeSlot::Text)))
-                                 | clip | shrink(1.0f)) | grow(1.0f)).build());
+                in.push_back((h(text("  "), text(line, Style{}.with_fg(Color::slot(ThemeSlot::Text)))
+                                | clip | shrink(1.0f)) | grow(1.0f)).build());
 
-        // The output: an inset panel in the tool's hue.
+        // The output, under the header in the same panel.
         // A settled call's body may live only behind body_shared.
         const ToolBodyPreview::Config& body = ev.body_shared ? *ev.body_shared : ev.body;
-        if (body.kind == ToolBodyPreview::Kind::None) return;
-        Element body_el = ToolBodyPreview{body}.build();
-        if (auto* t = as_text(body_el); t && t->content.empty()) return;
+        if (body.kind != ToolBodyPreview::Kind::None) {
+            Element body_el = ToolBodyPreview{body}.build();
+            const auto* t = as_text(body_el);
+            if (!(t && t->content.empty())) in.push_back(std::move(body_el));
+        }
         // Nested in the outer card, so its fill is the card's fill tinted
-        // again toward the tool's hue: a deeper well for the output.
+        // again toward the tool's hue: a deeper well for the call.
         out.push_back(vstack()
             .align_self(Align::Stretch)
             .border(BorderStyle::Card, chip_hue(ev.status, ev.category_color))
             .padding(0, 1, 0, 1)
-            .overflow(Overflow::Hidden)(std::move(body_el)));
+            .overflow(Overflow::Hidden)(std::move(in)));
     }
 
     static Element filled_footer(const AgentTimelineFooter& f) {
