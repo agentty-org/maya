@@ -619,70 +619,19 @@ std::vector<Element> Panel::render_menu(const Menu& m) const {
     for (const auto& opt : m.options)
         widest = std::max(widest, string_width(opt));
 
-    // Bounded, because the panel may be narrower than the longest option. The
-    // option LINES truncate gracefully (TruncateEnd puts an … on them), but the
-    // rules are plain NoWrap text: an over-wide rule is clipped from the right,
-    // which silently eats the corner and the connector that make it a bracket.
-    // The result reads as two stray lines rather than a frame — worst exactly
-    // on the narrow terminals where the grouping cue matters most.
+    // The frame: ONE bordered box, in the shape's frame (a filled card in
+    // gui, a rounded box in classic). Its edges are the box's own border, so
+    // they always meet its sides and match its width however narrow the
+    // panel gets -- the flex layout shrinks the box and the options truncate
+    // inside it with an …, instead of hand-drawn rules of a guessed width
+    // that came apart from the options they were meant to enclose.
     //
-    // The cap is intentionally generous: this only bites when the block cannot
-    // fit, and clamping it early would narrow the block on wide terminals too.
-    // `min_width` is the floor the panel is built to, minus the frame, padding
-    // and the marker/scrollbar columns the row idiom reserves.
-    widest = std::min(widest, std::max(8, cfg_.min_width - 16));
-
-    // The frame. Without one the list has no boundary of its own — it is just
-    // more rows in a panel already made of rows, so "these four belong to that
-    // field" is left entirely to the reader.
-    //
-    // The bracket is anchored to the CHEVRON. An open Choice row collapses to
-    // a bare ▴ sitting one gap column in from the right edge (see
-    // render_control), and right_line leaves that same two-column gap — so a
-    // rule that simply spans the block ends two columns short of the chevron
-    // and the ┬ points at empty space. Padding the rules by that gap puts the
-    // corner directly beneath the ▴, which is what makes the list read as
-    // hanging FROM the control rather than merely sitting near it.
-    const int block_w = widest + 4;           // "❯ " + "◉ " columns
-    // The bottom rule is an ordinary right_line, so it shares the options'
-    // right edge and their left edge follows from the common width. Making it
-    // one wider to "match" the top rule moves its LEFT edge instead —
-    // right_line pins the right — which un-squares the very block this is
-    // meant to square.
-    const auto bottom_rule = [&] {
-        std::string s = "\xe2\x95\xb0";                       // ╰
-        for (int i = 0; i < block_w - 2; ++i) s += "\xe2\x94\x80";
-        s += "\xe2\x95\xaf";                                 // ╯
-        return right_line(Element{TextElement{
-            .content = std::move(s),
-            .style   = Style{}.with_fg(th.origin),
-            .wrap    = TextWrap::NoWrap}});
-    };
-    // The TOP rule has to reach the chevron, which sits INSIDE the two-column
-    // gap right_line() reserves — so it cannot use right_line and is built
-    // flush-right itself. That corner under the ▴ is the whole point: it is
-    // what makes the list read as hanging FROM the control rather than merely
-    // sitting near it.
-    const auto top_rule = [&] {
-        std::string s = "\xe2\x95\xad";                       // ╭
-        for (int i = 0; i < block_w - 1; ++i) s += "\xe2\x94\x80";
-        s += "\xe2\x94\xb4";                                 // ┴ under the ▴
-        std::vector<Element> cells;
-        cells.push_back(dsl::spacer());
-        cells.push_back(Element{TextElement{
-            .content = std::move(s),
-            .style   = Style{}.with_fg(th.origin),
-            .wrap    = TextWrap::NoWrap}} | dsl::shrink(1.0f));
-        // ONE trailing column, not right_line's two: the chevron occupies the
-        // first of that pair, so the corner has to land one column further
-        // right than an option line's edge.
-        cells.push_back(Element{TextElement{.content = " "}});
-        return maya::detail::hstack().width(Dimension::percent(100))
-                   (std::move(cells));
-    };
-
-    out.push_back(top_rule());
-
+    // Anchored to the CHEVRON: an open Choice row collapses to a bare ▴ at
+    // the row's right edge (see render_control), so the box runs flush right
+    // and its top-right corner lands under the ▴ -- the list hangs FROM the
+    // control rather than sitting near it.
+    std::vector<Element> opts;
+    opts.reserve(static_cast<std::size_t>(view));
     for (int i = first; i < first + view && i < total; ++i) {
         const bool sel = (i == hi);
         const bool cur = (i == m.current);
@@ -705,10 +654,6 @@ std::vector<Element> Panel::render_menu(const Menu& m) const {
             Style{}.with_fg(cur ? th.on : th.off));
         put(m.options[k], sel ? Style{}.with_fg(th.title).with_bold()
                               : Style{}.with_fg(cur ? th.value : th.label));
-        // Pad to the common width so the block's right edge is straight and
-        // the highlight below covers a rectangle, not a ragged silhouette.
-        const int pad = widest - string_width(m.options[k]);
-        if (pad > 0) put(std::string(static_cast<std::size_t>(pad), ' '), Style{});
 
         // The focused option carries the same wash the cursor ROW does, so the
         // one thing Enter will choose is unmistakable. Runs must cover the
@@ -717,13 +662,35 @@ std::vector<Element> Panel::render_menu(const Menu& m) const {
         if (sel)
             for (auto& r : runs) r.style = r.style.with_bg(th.row_bg);
 
-        out.push_back(right_line(Element{TextElement{
+        // No padding to a common width: the row spans the box, and the
+        // focused one's wash fills it, so the block is a rectangle -- and when
+        // the box narrows only real text truncates, never trailing blanks
+        // (which put an … on options that would have fit).
+        Element line = Element{TextElement{
             .content = std::move(s),
             .wrap    = TextWrap::TruncateEnd,
-            .runs    = std::move(runs)}}));
+            .runs    = std::move(runs)}} | dsl::shrink(1.0f);
+        auto row = maya::detail::hstack().width(Dimension::percent(100));
+        if (sel) row = std::move(row).bg(th.row_bg);
+        opts.push_back(std::move(row)(std::move(line)));
     }
 
-    out.push_back(bottom_rule());
+    {
+        // Natural width: the widest option, its cursor and radio columns
+        // (4), the padding (2) and the frame (2). It shrinks from there when
+        // the panel is narrower.
+        const int box_w = widest + 4 + 2 + 2;
+        std::vector<Element> cells;
+        cells.push_back(dsl::spacer());
+        cells.push_back(maya::detail::vstack()
+                            .width(Dimension::fixed(box_w))
+                            .border(look::shape().frame, th.origin)
+                            .padding(0, 1, 0, 1)
+                            .overflow(Overflow::Hidden)(std::move(opts))
+                        | dsl::shrink(1.0f));
+        out.push_back(maya::detail::hstack().width(Dimension::percent(100))
+                          (std::move(cells)));
+    }
 
     // The focused option's blurb, once, under the list — rather than a hint on
     // every row. Same discipline as Row::help: describe what has focus.
