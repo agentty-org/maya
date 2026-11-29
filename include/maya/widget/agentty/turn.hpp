@@ -121,6 +121,11 @@ public:
         // protocol requires.
         bool                  continuation = false;
 
+        // The user wrote this turn (a prompt), as opposed to the agent or a
+        // synthetic note. Filled shapes draw it as its own panel; framed
+        // shapes don't use it.
+        bool                  from_user = false;
+
         // BARE mode: emit ONLY the body vstack — no header row, no rail
         // box (border + left padding), no checkpoint divider. The body
         // rows are assembled through the EXACT same is_blank-gated
@@ -170,12 +175,15 @@ public:
         // C++ runtime, so the per-frame allocation count is zero
         // even though the lambda is reconstructed each frame.
         auto cfg = cfg_;
+        const std::uint8_t sid = look::shape_id();
         return maya::detail::component(
-            [cfg = std::move(cfg)](int /*w*/, int /*h*/) -> Element {
+            [cfg = std::move(cfg), sid](int /*w*/, int /*h*/) -> Element {
+                const look::ShapeScope in_shape{sid};   // built under the shape it was made in
                 return build_inner(*cfg);
             })
             .grow(1.0f)
-            .hash_id(cfg_->hash_id);
+            .hash_id(CacheIdBuilder{}.add(cfg_->hash_id.hash())
+                                     .add(static_cast<std::uint64_t>(sid)).build());
     }
 
 private:
@@ -287,6 +295,31 @@ private:
             if (cfg.error.empty()) return nothing();
             return v(blank(), error_row).build();
         };
+
+        // ── Filled shape (look::filled()): no rail and no indent. A user
+        //    turn is its own panel (header + body on a tinted card); an
+        //    agent turn is its header, then the body flush left. Rows are a
+        //    pure function of the shape, so the live and frozen builds of a
+        //    turn stay byte-identical within a shape.
+        if (look::filled()) {
+            std::vector<Element> rows;
+            if (!cfg.continuation) {
+                rows.push_back(header);
+                if (!cfg.from_user) rows.push_back(blank().build());
+            }
+            for (auto& r : body_rows) rows.push_back(std::move(r));
+            rows.push_back(error_block());
+            Element col = cfg.from_user
+                ? maya::detail::vstack()
+                      .align_self(Align::Stretch)
+                      .border(BorderStyle::Card, cfg.rail_color)
+                      .padding(0, 1, 0, 1)(std::move(rows))
+                : (v(std::move(rows)) | grow(1.0f)).build();
+            if (!cfg.checkpoint_above) return col;
+            return v(CheckpointDivider{{.label = cfg.checkpoint_label,
+                                        .color = cfg.checkpoint_color}}.build(),
+                     std::move(col)).build();
+        }
 
         // Two DSL branches build distinct compile-time tree types, so we
         // can't ternary directly — fold each to Element separately.

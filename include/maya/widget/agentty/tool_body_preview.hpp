@@ -541,7 +541,9 @@ private:
         std::vector<Element> rows;
         rows.reserve(p.lines.size() + 1);
 
-        constexpr std::string_view kPrompt = "  >";   // right-aligned 3-col
+        // Framed shapes mark each output line; a filled panel already says
+        // "this is output", so the marker is blank there (same 3 columns).
+        const std::string_view kPrompt = look::filled() ? "   " : "  >";
 
         const int n = static_cast<int>(p.lines.size());
         for (int i = 0; i < n; ++i) {
@@ -2354,9 +2356,9 @@ private:
                         label = to;
                     pending_from.clear();
                     if (label.find("  \xe2\x86\x92  ") == std::string::npos)
-                        rows.push_back(path_row(label, "\xe2\x96\x8f "));
+                        rows.push_back(path_row(label, look::filled() ? "  " : "\xe2\x96\x8f "));
                     else
-                        rows.push_back(text_row("\xe2\x96\x8f " + label, file_st));
+                        rows.push_back(text_row((look::filled() ? "  " : "\xe2\x96\x8f ") + label, file_st));
                     continue;
                 }
             }
@@ -2858,10 +2860,17 @@ private:
         std::string out;
         out.reserve(marker.size() + content.size() + 8);
 
+        // Filled shape: a row whose marker is blank (plain output, no line
+        // number) has nothing to align to, so it starts at the panel's own
+        // padding instead of behind six empty columns.
+        const bool bare = look::filled()
+                       && marker.find_first_not_of(' ') == std::string_view::npos;
+        if (bare) marker = {};
+
         const std::size_t marker_off = 0;
         out.append(marker);
         const std::size_t pipe_off = out.size();
-        const std::string_view pipe_glyph = look::gutter();   // 3 cols either way
+        const std::string_view pipe_glyph = bare ? std::string_view{} : look::gutter();
         out += pipe_glyph;
         const std::size_t content_off = out.size();
         out.append(content);
@@ -2869,7 +2878,8 @@ private:
         std::vector<StyledRun> runs;
         if (!marker.empty())
             runs.push_back({marker_off, marker.size(), marker_style});
-        runs.push_back({pipe_off, pipe_glyph.size(), pipe_style});
+        if (!pipe_glyph.empty())
+            runs.push_back({pipe_off, pipe_glyph.size(), pipe_style});
         if (!content.empty()) {
             // Output colouring first (when on), the search needle on top.
             if (cfg_.colorize && content_style.fg) {

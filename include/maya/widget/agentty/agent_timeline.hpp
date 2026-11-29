@@ -171,6 +171,7 @@ public:
 
     [[nodiscard]] Element build() const {
         using namespace dsl;
+        if (look::filled()) return build_filled();
 
         std::vector<Element> rows;
         rows.reserve(cfg_.events.size() * 4 + 4);
@@ -254,7 +255,8 @@ public:
         // caches stay warm under this outer wrapper.
         if (!cfg_.hash_id.empty()) {
             ComponentElement comp;
-            comp.hash_id = cfg_.hash_id;
+            comp.hash_id = CacheIdBuilder{}.add(cfg_.hash_id.hash())
+                               .add(static_cast<std::uint64_t>(look::shape_id())).build();
             auto panel_sp = std::make_shared<const Element>(std::move(built));
             comp.render = [panel_sp](int, int) -> Element { return *panel_sp; };
             return Element{std::move(comp)};
@@ -264,6 +266,108 @@ public:
 
 private:
     Config cfg_;
+
+    // ── Filled shape ───────────────────────────────────────────────────────────────────
+    // No card around the calls, no tree, no stats header: each call is one
+    // row (status icon, tool name in its hue, the detail receding) and its
+    // output, when there is any, an inset filled panel right under it --
+    // the way an IDE agent lists what it did. Calls sit flush left. The
+    // panel is a hash-keyed component per settled call, exactly like the
+    // framed path, so a settled call's cells never change and the live and
+    // frozen builds agree.
+    [[nodiscard]] Element build_filled() const {
+        using namespace dsl;
+        std::vector<Element> rows;
+        rows.reserve(cfg_.events.size() * 2 + 2);
+        for (std::size_t i = 0; i < cfg_.events.size(); ++i) {
+            const auto& ev = cfg_.events[i];
+            // Breathing room between calls (appended before the next one,
+            // so a live card only ever grows at its bottom).
+            if (i > 0) rows.push_back(blank().build());
+            const bool terminal = ev.status == AgentEventStatus::Done
+                               || ev.status == AgentEventStatus::Failed
+                               || ev.status == AgentEventStatus::Rejected
+                               || ev.status == AgentEventStatus::Cancelled;
+            auto ev_sp = std::make_shared<const AgentTimelineEvent>(ev);
+            ComponentElement comp;
+            comp.render = [ev_sp, terminal, frame = cfg_.frame,
+                           sid = look::shape_id()](int, int) -> Element {
+                const look::ShapeScope in_shape{sid};
+                std::vector<Element> sub;
+                filled_event(sub, *ev_sp, terminal, terminal ? 0 : frame);
+                return v(std::move(sub)).build();
+            };
+            if (terminal && !ev.hash_id.empty())
+                comp.hash_id = CacheIdBuilder{}
+                    .add(std::string_view{"maya.timeline.filled"})
+                    .add(ev.hash_id.hash())
+                    .build();
+            rows.push_back(Element{std::move(comp)});
+        }
+        // One call's ✓ already says it finished; a summary row earns its
+        // place only when it sums several. It is shown from the moment the
+        // card has two calls, so a card never grows a row above its tail.
+        if (cfg_.footer && cfg_.events.size() > 1) rows.push_back(filled_footer(*cfg_.footer));
+        return (v(std::move(rows)) | grow(1.0f)).build();
+    }
+
+    static void filled_event(std::vector<Element>& out, const AgentTimelineEvent& ev,
+                             bool terminal, int frame) {
+        using namespace dsl;
+        const bool active = !terminal;
+        const Style dst = Style{}.with_fg(Color::slot(ThemeSlot::Muted));
+        Element detail_el = active && frame > 0 ? shimmer_text(ev.detail, dst, frame)
+                                                : detail_text(ev.detail, dst);
+        out.push_back((h(
+            status_icon(ev.status, frame) | shrink(0.0f),
+            text(" ") | shrink(0.0f),
+            text(ev.name, name_style(ev.status, ev.category_color, true)) | nowrap | shrink(0.0f),
+            text("  ") | shrink(0.0f),
+            h(std::move(detail_el)) | shrink(1.0f)
+        ) | grow(1.0f)).build());
+
+        // The calls an agent made: one quiet row each, indented under it.
+        if (ev.children && !ev.children->empty()) {
+            const Style dim_st = Style{}.with_fg(Color::slot(ThemeSlot::Muted));
+            if (ev.children_hidden > 0)
+                out.push_back(text("  " + std::string{look::mark::more} + " "
+                                   + std::to_string(ev.children_hidden) + " earlier", dim_st).build());
+            for (const auto& kid : *ev.children)
+                out.push_back((h(
+                    text("  ") | shrink(0.0f),
+                    status_icon(kid.status, 0) | shrink(0.0f),
+                    text(" ") | shrink(0.0f),
+                    text(kid.name, Style{}.with_fg(kid.category_color)) | nowrap | shrink(0.0f),
+                    text("  ") | shrink(0.0f),
+                    h(detail_text(kid.detail, dim_st)) | shrink(1.0f)
+                ) | grow(1.0f)).build());
+        }
+        if (active)
+            for (const auto& line : ev.trailer)
+                out.push_back((h(text("  "), text(line, Style{}.with_fg(Color::slot(ThemeSlot::Text)))
+                                 | clip | shrink(1.0f)) | grow(1.0f)).build());
+
+        // The output: an inset panel in the tool's hue.
+        // A settled call's body may live only behind body_shared.
+        const ToolBodyPreview::Config& body = ev.body_shared ? *ev.body_shared : ev.body;
+        if (body.kind == ToolBodyPreview::Kind::None) return;
+        Element body_el = ToolBodyPreview{body}.build();
+        if (auto* t = as_text(body_el); t && t->content.empty()) return;
+        out.push_back(vstack()
+            .align_self(Align::Stretch)
+            .border(BorderStyle::Card, ev.status == AgentEventStatus::Failed
+                                           ? Color::slot(ThemeSlot::Error) : ev.category_color)
+            .padding(0, 1, 0, 1)
+            .overflow(Overflow::Hidden)(std::move(body_el)));
+    }
+
+    static Element filled_footer(const AgentTimelineFooter& f) {
+        using namespace dsl;
+        return (h(text(f.glyph + " ", Style{}.with_fg(f.color).with_bold()),
+                  text(f.text, Style{}.with_fg(f.color).with_bold()),
+                  text("  " + f.summary, Style{}.with_fg(Color::slot(ThemeSlot::Muted))))
+                | grow(1.0f)).build();
+    }
 
     // ── Stats row: `E X E C U T E 1  ·  I N S P E C T 3`. Each category
     //    in bold letter-spaced caps in its own colour, the count in the
@@ -348,6 +452,7 @@ private:
             comp.hash_id = CacheIdBuilder{}
                 .add(ev.hash_id.hash())
                 .add(std::string_view{glyph})
+                .add(static_cast<std::uint64_t>(look::shape_id()))
                 .build();
             // FAST PATH: when the host supplied a shared body (terminal
             // tool bodies are immutable and already live behind a
@@ -364,8 +469,9 @@ private:
                                cc = ev.category_color, status = ev.status,
                                body = ev.body_shared,
                                kids = ev.children, kids_hidden = ev.children_hidden,
-                               glyph_copy = std::move(glyph)]
+                               glyph_copy = std::move(glyph), sid = look::shape_id()]
                               (int /*w*/, int /*h*/) -> Element {
+                    const look::ShapeScope in_shape{sid};
                     AgentTimelineEvent e;
                     e.name = name; e.detail = detail;
                     e.category_color = cc; e.status = status;
@@ -403,8 +509,9 @@ private:
             // shared_ptr capture is one ref-bump per frame, fixed cost.
             auto ev_sp = std::make_shared<const AgentTimelineEvent>(ev);
             comp.render = [ev_sp = std::move(ev_sp),
-                           glyph_copy = std::move(glyph)]
+                           glyph_copy = std::move(glyph), sid = look::shape_id()]
                           (int /*w*/, int /*h*/) -> Element {
+                const look::ShapeScope in_shape{sid};
                 std::vector<Element> sub;
                 sub.reserve(4);
                 build_event_body(sub, *ev_sp, /*is_terminal=*/true,
@@ -422,8 +529,10 @@ private:
             auto ev_sp = std::make_shared<const AgentTimelineEvent>(ev);
             comp.render = [ev_sp = std::move(ev_sp), is_terminal,
                            frame = cfg_.frame,
-                           glyph = std::string{tree_glyph(i, cfg_.events.size())}]
+                           glyph = std::string{tree_glyph(i, cfg_.events.size())},
+                           sid = look::shape_id()]
                           (int, int) -> Element {
+                const look::ShapeScope in_shape{sid};
                 std::vector<Element> sub;
                 sub.reserve(4);
                 build_event_body(sub, *ev_sp, is_terminal, frame, glyph);

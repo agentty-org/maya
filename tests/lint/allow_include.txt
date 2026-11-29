@@ -77,8 +77,10 @@ terminal/input.hpp: atomic
 # The look's shape: an index into a constexpr table, published by the UI
 # thread with one relaxed store and read by widget builds (including the
 # markdown worker). The table is immutable; only the index moves, the same
-# publish-by-swap as the theme above.
-widget/agentty/look.hpp: atomic
+# publish-by-swap as the theme above. The thread_local is a build-time
+# SCOPE (ShapeScope: a deferred component re-enters the shape it was made
+# under), set and restored on one thread around one build.
+widget/agentty/look.hpp: atomic thread_local
 
 # ── The markdown async result slot ───────────────────────────────────────
 # The parse itself runs on maya::exec (jaal's pool); markdown.hpp keeps the

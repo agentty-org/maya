@@ -376,7 +376,7 @@ private:
 
         BoxElement box;
         box.layout.direction = FlexDirection::Column;
-        if (cfg_.boxed) {
+        if (cfg_.boxed && !look::filled()) {
             // Bordered rail box (atomic — see Config::boxed). Left padding gives
             // the rail a one-column gutter from the content.
             box.layout.padding = Edges<int>{0, 0, 0, 1};

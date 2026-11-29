@@ -44,8 +44,6 @@
 #include "../../style/style.hpp"
 #include "../../style/theme.hpp"
 
-namespace maya::render_detail { void clear_component_cache() noexcept; }
-
 namespace maya::look {
 
 // ── ink: colour by meaning ──────────────────────────────────────────────────
@@ -398,10 +396,34 @@ inline std::atomic<std::uint8_t>& shape_slot() noexcept {
 } // namespace detail
 
 // The shape in force. Classic until a host publishes another.
+// A deferred build (a component painted later, possibly after the user
+// switched shape) re-enters the shape it was CREATED under via ShapeScope,
+// so a frozen turn keeps its geometry: appearance stays forward-only and
+// no row already in scrollback changes height.
+namespace detail {
+inline int& shape_override() noexcept { thread_local int o = -1; return o; }
+}
+[[nodiscard]] inline std::uint8_t shape_id() noexcept;
 [[nodiscard]] inline const Shape& shape() noexcept {
-    const auto i = detail::shape_slot().load(std::memory_order_relaxed);
+    const int o = detail::shape_override();
+    const auto i = o >= 0 ? static_cast<std::uint8_t>(o)
+                          : detail::shape_slot().load(std::memory_order_relaxed);
     return kShapes[i < kShapeCount ? i : 0];
 }
+[[nodiscard]] inline std::uint8_t shape_id() noexcept {
+    const int o = detail::shape_override();
+    return o >= 0 ? static_cast<std::uint8_t>(o)
+                  : detail::shape_slot().load(std::memory_order_relaxed);
+}
+struct ShapeScope {
+    int prev;
+    explicit ShapeScope(std::uint8_t id) noexcept : prev(detail::shape_override()) {
+        detail::shape_override() = id;
+    }
+    ~ShapeScope() { detail::shape_override() = prev; }
+    ShapeScope(const ShapeScope&) = delete;
+    ShapeScope& operator=(const ShapeScope&) = delete;
+};
 // Index of a shape by name; empty or unknown is classic (an older build
 // reading a newer shape's name falls back instead of failing).
 [[nodiscard]] constexpr std::size_t shape_index(std::string_view name) noexcept {
@@ -410,13 +432,12 @@ inline std::atomic<std::uint8_t>& shape_slot() noexcept {
     return 0;
 }
 inline void set_shape(std::string_view name) noexcept {
-    const auto want = static_cast<std::uint8_t>(shape_index(name));
-    // A changed shape changes the cells of built components, which the
-    // renderer caches by hash: drop them, so nothing on the live screen
-    // keeps the old frames. (What is already in the terminal's scrollback
-    // stays as it was: appearance is forward-only.)
-    if (detail::shape_slot().exchange(want, std::memory_order_relaxed) != want)
-        render_detail::clear_component_cache();
+    // Forward-only by construction: every deferred build captures the shape
+    // it was created under (ShapeScope) and keys its cache by it, so turns
+    // already built -- and the rows they put in scrollback -- keep their
+    // shape, and only what is built from now on uses the new one.
+    detail::shape_slot().store(static_cast<std::uint8_t>(shape_index(name)),
+                               std::memory_order_relaxed);
 }
 // Does this shape draw filled panels instead of lines? Widgets that have a
 // line of their own (a status bar's rules, a turn separator) ask this and

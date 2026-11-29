@@ -179,15 +179,21 @@ public:
     // must use that number, never a constant.
     [[nodiscard]] static Element gap(bool compact) {
         using namespace dsl;
+        // Filled shape: one quiet blank row; the panels carry the rhythm.
+        if (look::filled()) return blank().build();
         if (compact) return divider_rule();
         return v(blank(), divider_rule(), blank()).build();
     }
-    [[nodiscard]] static constexpr int gap_rows(bool compact) noexcept { return compact ? 1 : 3; }
+    [[nodiscard]] static int gap_rows(bool compact) noexcept {
+        if (look::filled()) return 1;
+        return compact ? 1 : 3;
+    }
 
     // The gap minus its trailing blank: what replayed history adds above a
     // live frame whose top padding row stands in for that blank.
     [[nodiscard]] static Element gap_lead(bool compact) {
         using namespace dsl;
+        if (look::filled()) return blank().build();
         if (compact) return divider_rule();
         return v(blank(), divider_rule()).build();
     }

@@ -18,6 +18,7 @@
 #include "../../element/element.hpp"
 #include "../../style/color.hpp"
 #include "../../style/style.hpp"
+#include "look.hpp"
 
 namespace maya {
 
@@ -35,6 +36,8 @@ public:
     [[nodiscard]] Element build() const {
         using namespace dsl;
         const Style chrome = Style{}.with_fg(Color::slot(ThemeSlot::Muted)).with_dim();
+        if (look::filled())   // a quiet pill, no rules
+            return h(text("\xe2\x86\xba " + cfg_.label, Style{}.with_fg(cfg_.color)), spacer()).build();
         return h(
             text("\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80 ", chrome),       // ───
             text("[",                                     chrome),
