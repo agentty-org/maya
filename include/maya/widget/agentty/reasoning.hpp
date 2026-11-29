@@ -376,7 +376,19 @@ private:
 
         BoxElement box;
         box.layout.direction = FlexDirection::Column;
-        if (cfg_.boxed && !look::filled()) {
+        if (cfg_.boxed && look::filled()) {
+            // Filled shape: a card like a tool call's, tinted toward the
+            // reasoning accent, so the thinking reads as its own panel.
+            // One fixed colour, live and settled: the fill is derived from
+            // it, and a breathing or dimming edge would repaint the whole
+            // block every frame and change the colour of rows already
+            // committed to scrollback.
+            box.layout.padding = Edges<int>{0, 1, 0, 1};
+            box.border = BorderConfig{
+                .style  = BorderStyle::Card,
+                .colors = BorderColors::uniform(cfg_.accent),
+            };
+        } else if (cfg_.boxed) {
             // Bordered rail box (atomic — see Config::boxed). Left padding gives
             // the rail a one-column gutter from the content.
             box.layout.padding = Edges<int>{0, 0, 0, 1};
