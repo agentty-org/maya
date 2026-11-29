@@ -136,6 +136,10 @@ public:
 
     explicit StatusBar(Config c) : cfg_(std::move(c)) {}
 
+    /// Rows the bar takes: the band between two edges on fill (soft card
+    /// edges), between two rules otherwise.
+    [[nodiscard]] static int rows() noexcept { return 3; }
+
     operator Element() const { return build(); }
 
     [[nodiscard]] Element build() const {
@@ -152,15 +156,17 @@ public:
         // host clears `status_banner.text` and the activity row
         // returns. Five-row layout collapses to three rows now that
         // ShortcutRow is gone (shortcuts moved to the welcome screen).
-        // Filled shape: the same three rows as one panel -- its top and
-        // bottom edges are the card's half-blocks, tinted by the phase, so
-        // the bar reads as a solid strip rather than two rules.
+        // Filled shape: a small card the composer card's width, filled
+        // like a card (tinted toward the phase colour, so it warms while
+        // streaming) with soft half-block edges on every side, so it
+        // floats on the canvas with the same half-row gap above and below
+        // that the composer card has.
         if (look::filled()) {
             Element row = (cfg_.status_banner.text.empty() ? activity_row() : toast_row())
                           | height(1) | overflow(Overflow::Hidden);
             return vstack()
                 .border(BorderStyle::Card, pcolor)
-                .border_sides(BorderSides::horizontal())(std::move(row));
+                .padding(0, 1, 0, 0)(std::move(row));
         }
         std::vector<Element> rows;
         rows.reserve(3);

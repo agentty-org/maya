@@ -31,8 +31,13 @@ enum class BorderStyle : uint8_t {
     Dashed,         ///< ╭┄╮┆╯┄╰┆   Rounded corners + triple-dash edges.
     /// A FILLED card, not a frame: the box is painted in a surface colour
     /// and its one-cell edge is drawn in half-blocks of that colour
-    /// (▗▄▖ ▐ ▌ ▝▀▘), so it reads as a solid panel with soft edges and no
-    /// lines. Same geometry as any border. The painter picks the fill
+    /// ( ▄  ▐ ▌  ▀ ), so it reads as a solid panel with soft edges and no
+    /// lines. The corners stay blank: quadrant glyphs (▗▖▘▝) are cut at a
+    /// different pixel than the half blocks in some terminals (kitty splits
+    /// quadrants at width/2 but half blocks in eighths), which left a 1px
+    /// step at every corner; a blank corner only meets half blocks at cell
+    /// boundaries, so the edge is seamless and the corner reads rounded.
+    /// Same geometry as any border. The painter picks the fill
     /// (paint_box.cpp: card_fill); where it can't be measured it falls
     /// back to Round.
     Card,
@@ -139,9 +144,9 @@ struct BorderChars {
 
         case BorderStyle::Card:
             return {
-                "\u2597", "\u2584", "\u2596",  // ▗ ▄ ▖
+                " ", "\u2584", " ",            //   ▄    (blank corners)
                 "\u258C",                       // ▌
-                "\u2598", "\u2580", "\u259D",  // ▘ ▀ ▝
+                " ", "\u2580", " ",            //   ▀
                 "\u2590"                        // ▐
             };
 
@@ -205,8 +210,8 @@ struct BorderCodepoints {
             return {U'\u256D', U'\u2504', U'\u256E', U'\u2506',
                     U'\u256F', U'\u2504', U'\u2570', U'\u2506'};
         case BorderStyle::Card:
-            return {U'\u2597', U'\u2584', U'\u2596', U'\u258C',
-                    U'\u2598', U'\u2580', U'\u259D', U'\u2590'};
+            return {U' ', U'\u2584', U' ', U'\u258C',
+                    U' ', U'\u2580', U' ', U'\u2590'};
         case BorderStyle::Bar:
             return {U'\u259B', U'\u2580', U'\u259C', U'\u2590',
                     U'\u259F', U'\u2584', U'\u2599', U'\u258C'};

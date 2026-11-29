@@ -241,6 +241,10 @@ public:
     explicit Composer(Config c)
         : cfg_sp_(std::make_shared<const Config>(std::move(c))) {}
 
+    /// Rows the box adds around its input lines: the frame's two edges, the
+    /// rule (a blank row on fill) and the meta row.
+    [[nodiscard]] static int chrome_rows() noexcept { return 4; }
+
     operator Element() const { return build(); }
 
     [[nodiscard]] Element build() const {

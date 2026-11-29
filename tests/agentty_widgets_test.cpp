@@ -98,7 +98,7 @@ TEST_CASE("shapes: switching never moves a row") {
         return render_to_string(dsl::vstack().border(shape().frame).padding(0, 1, 0, 1)(
                                     dsl::text("a tool card").build(), dsl::text("two rows").build()).build(), 40);
     };
-    set_shape("classic");
+    set_shape("stroke");
     const auto base = lines_of(card());
     for (const auto& s : kShapes) {
         set_shape(s.name);
@@ -108,8 +108,10 @@ TEST_CASE("shapes: switching never moves a row") {
             CHECK_MESSAGE(string_width(got[i]) == string_width(base[i]), s.name);
     }
     set_shape("");
-    CHECK(shape().name == "classic");
+    CHECK(shape().name == "stroke");
     CHECK(shape_index("no-such-shape") == 0);   // an unknown name falls back
+    CHECK(kShapes[shape_index("gui")].name == "fill");     // fill's old name
+    CHECK(kShapes[shape_index("retro")].name == "stroke");  // retired line styles
 }
 
 TEST_CASE("RunTranscript: plain words only off a colour tty") {

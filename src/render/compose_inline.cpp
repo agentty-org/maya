@@ -758,6 +758,26 @@ compose_inline_frame_impl(const Canvas& canvas,
             }
             serialize(canvas, pool, out, content_rows, start_row);
             out += "\x1b[J";
+            // serialize() left the cursor on the bottom row. If that row is
+            // painted to the right edge, the cursor is stuck ON column W-1
+            // (DECAWM was off while it wrote), so the ED above erased that
+            // last cell back to the terminal's default background -- a
+            // notch at the frame's bottom-right corner on a themed canvas
+            // (the gutter beside a full-width status bar). The shrink path
+            // dodges this with \r\n first, but a full redraw may end on the
+            // screen's last row, where \n would scroll. Re-paint just that
+            // cell instead; the cursor ends where it already was.
+            if (const int by = content_rows - 1; canvas.last_content_col(by) == W - 1) {
+                const uint64_t* brow = canvas.cells() + static_cast<std::size_t>(by) * static_cast<std::size_t>(W);
+                const int bx = (W >= 2 && (brow[W - 1] >> 56) == 2) ? W - 2 : W - 1;
+                out += '\r';
+                if (bx > 0) { out += "\x1b["; out += std::to_string(bx); out += 'C'; }
+                out += "\x1b[?7l";
+                uint16_t cs = UINT16_MAX;
+                emit_cell_run(canvas, pool, by, bx, W, cs, out);
+                out += "\x1b[?7h";
+                out += ansi::reset;
+            }
             state.ghost_rows_above_ = 0;
         } else {
             // Fresh state (A): inline-mode growth from cursor.

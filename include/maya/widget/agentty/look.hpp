@@ -355,7 +355,7 @@ inline constexpr char rquote[] = "\xe2\x80\x9d";  // ”
 // wrapping and truncation are identical across them. Add a shape here and
 // it appears in the picker; nothing outside this folder changes.
 struct Shape {
-    std::string_view name;         // the setting's value, "classic"
+    std::string_view name;         // the setting's value, "stroke"
     std::string_view blurb;        // one line for the picker
     BorderStyle frame;             // cards, panels, menus, the changes strip
     BorderStyle composer;          // the input box
@@ -367,24 +367,12 @@ struct Shape {
 };
 
 inline constexpr Shape kShapes[] = {
-    {"classic", "rounded frames, a heavy rail",
+    {"stroke", "rounded frames and lines, a heavy rail",
      BorderStyle::Round, BorderStyle::Round, BorderStyle::Dashed, BorderStyle::Bold,
      "\xe2\x9d\xaf ", "\xe2\x94\x8a ", "\xe2\x9d\xaf "},                     // ❯ ┊ ❯
-    {"heavy", "bold frames everywhere, high contrast",
-     BorderStyle::Bold, BorderStyle::Bold, BorderStyle::Single, BorderStyle::Bold,
-     "\xe2\x96\xb6 ", "\xe2\x94\x87 ", "\xe2\x96\xb6 "},                     // ▶ ┇ ▶
-    {"sharp", "square corners and thin lines, like a blueprint",
-     BorderStyle::Single, BorderStyle::Single, BorderStyle::Single, BorderStyle::Single,
-     "\xe2\x80\xba ", "\xe2\x94\x82 ", "\xe2\x80\xba "},                     // › │ ›
-    {"retro", "double lines, a mainframe at night",
-     BorderStyle::Double, BorderStyle::Double, BorderStyle::Double, BorderStyle::Double,
-     "\xc2\xbb ", "\xe2\x95\x91 ", "\xc2\xbb "},                              // » ║ »
-    {"gui", "filled panels and solid accent bars, no lines",
+    {"fill", "filled panels and solid accent bars, no lines",
      BorderStyle::Card, BorderStyle::Card, BorderStyle::None, BorderStyle::Bar,
      "\xe2\x80\xba ", "  ", "\xe2\x96\xb8 "},                               // › (blank) ▸
-    {"ascii", "plain +-| frames, for fonts without box drawing",
-     BorderStyle::Classic, BorderStyle::Classic, BorderStyle::Classic, BorderStyle::Classic,
-     "> ", ": ", "> "},
 };
 inline constexpr std::size_t kShapeCount = sizeof(kShapes) / sizeof(kShapes[0]);
 
@@ -395,7 +383,7 @@ inline std::atomic<std::uint8_t>& shape_slot() noexcept {
 }
 } // namespace detail
 
-// The shape in force. Classic until a host publishes another.
+// The shape in force. Stroke until a host publishes another.
 // A deferred build (a component painted later, possibly after the user
 // switched shape) re-enters the shape it was CREATED under via ShapeScope,
 // so a frozen turn keeps its geometry: appearance stays forward-only and
@@ -424,9 +412,13 @@ struct ShapeScope {
     ShapeScope(const ShapeScope&) = delete;
     ShapeScope& operator=(const ShapeScope&) = delete;
 };
-// Index of a shape by name; empty or unknown is classic (an older build
-// reading a newer shape's name falls back instead of failing).
+// Index of a shape by name; empty or unknown is stroke (an older build
+// reading a newer shape's name falls back instead of failing). "gui" is
+// the name fill was saved under before; the other retired shapes
+// (classic, heavy, sharp, retro, ascii) were line-drawn, so they fall
+// back to stroke by being unknown.
 [[nodiscard]] constexpr std::size_t shape_index(std::string_view name) noexcept {
+    if (name == "gui") name = "fill";
     for (std::size_t i = 0; i < kShapeCount; ++i)
         if (kShapes[i].name == name) return i;
     return 0;
@@ -467,10 +459,10 @@ consteval bool shapes_are_one_column() {
             if (n != lead + 1 || g[lead] != ' ') return false;
         }
     }
-    return kShapes[0].name == "classic";
+    return kShapes[0].name == "stroke";
 }
 }
 static_assert(detail::shapes_are_one_column(),
-              "a shape's prompt/more/cursor must be one glyph and a space, and classic first");
+              "a shape's prompt/more/cursor must be one glyph and a space, and stroke first");
 
 } // namespace maya::look

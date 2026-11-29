@@ -962,10 +962,10 @@ private:
         else if (secs < 60.0f)
             std::snprintf(buf, sizeof(buf), "%.1fs", static_cast<double>(secs));
         else {
-            int mins   = static_cast<int>(secs) / 60;
-            float rest = secs - static_cast<float>(mins * 60);
-            std::snprintf(buf, sizeof(buf), "%dm%.0fs",
-                          mins, static_cast<double>(rest));
+            // Whole seconds, zero-padded, carried into minutes: a ticking
+            // clock reads 1m05s → 1m59s → 2m00s, never 1m5s or 1m60s.
+            const int total = static_cast<int>(secs);
+            std::snprintf(buf, sizeof(buf), "%dm%02ds", total / 60, total % 60);
         }
         std::string out{buf};
         constexpr std::size_t kWidth = 6;   // "999ms", "59.9s", "1m05s"
