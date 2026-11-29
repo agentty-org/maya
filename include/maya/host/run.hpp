@@ -46,8 +46,14 @@
 //
 // Link maya::app. docs/internals/design.md has the rules.
 
+#include <algorithm>
 #include <cstdio>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include <jaal/jaal.hpp>
 
@@ -60,6 +66,61 @@
 #include "terminal.hpp"
 
 namespace maya {
+
+namespace host_detail {
+
+// jaal reports a fold over its time budget ("jaal: slow update: ...") and a
+// fault ("jaal: fault in ...") as a line on stderr. Under maya stderr is
+// usually the very terminal being drawn on, so that line lands in the middle
+// of the frame: it shifts every row below it, and the renderer, which keeps
+// its own record of what is on screen, then paints the wrong rows. While the
+// terminal is maya's, these reports are held here and said after the
+// terminal is handed back: slow updates once per message type, with how many
+// and the worst, faults in order. A host that installed its own `slow` /
+// `faults` keeps them, and a stderr that is not a terminal (redirected to a
+// log) is left to jaal, since a line there breaks nothing.
+struct held_reports {
+    struct slow_stat { std::size_t count = 0; double worst_ms = 0; };
+    std::mutex mu;
+    std::map<std::string, slow_stat, std::less<>> slow;
+    std::vector<std::string> faults;
+    double budget_ms = 0;
+
+    void say() {
+        const std::lock_guard lk{mu};
+        for (const auto& [name, s] : slow)
+            std::fprintf(stderr, "jaal: slow update: %s x%zu, worst %.1f ms (budget %.1f ms)\n",
+                         name.c_str(), s.count, s.worst_ms, budget_ms);
+        for (const auto& f : faults) std::fprintf(stderr, "jaal: %s\n", f.c_str());
+    }
+};
+
+inline std::shared_ptr<held_reports> hold_reports(jaal::kernel::options& k) {
+    if (!platform::is_tty(platform::stderr_handle())) return nullptr;
+    if (k.slow && k.faults) return nullptr;
+    auto held = std::make_shared<held_reports>();
+    held->budget_ms = std::chrono::duration<double, std::milli>(k.fold_budget_time).count();
+    if (!k.slow)
+        k.slow = [held](std::string_view leaf, std::size_t, std::chrono::nanoseconds took) {
+            const double ms = std::chrono::duration<double, std::milli>(took).count();
+            const std::lock_guard lk{held->mu};
+            auto it = held->slow.find(leaf);
+            if (it == held->slow.end()) it = held->slow.emplace(std::string{leaf}, held_reports::slow_stat{}).first;
+            ++it->second.count;
+            it->second.worst_ms = std::max(it->second.worst_ms, ms);
+        };
+    if (!k.faults)
+        k.faults = [held](const jaal::fault& f) {
+            const auto site = to_string(f.site);
+            std::string line = "fault in " + std::string{site.data(), site.size()} + ": " + f.what
+                             + (f.stopping ? " (stopping)" : " (message dropped)");
+            const std::lock_guard lk{held->mu};
+            if (held->faults.size() < 64) held->faults.push_back(std::move(line));
+        };
+    return held;
+}
+
+} // namespace host_detail
 
 /// Run a Program on jaal, in this terminal. The one entry point.
 ///
@@ -88,6 +149,9 @@ int run(Options cfg = {}, jaal::run_options opt = {}, jaal::prog::flags_t<P> fla
     jaal::require_host_for<Host<P>, P>();
     check_program<P>();
 
+    // Held while the terminal is maya's, said once it is handed back.
+    const auto held = host_detail::hold_reports(opt.kernel);
+    const int code = [&] {
     auto term = Screen::open(cfg);
     if (!term) {
         // Exit 70 used to be silent, which made "agentty just exits" a
@@ -107,6 +171,9 @@ int run(Options cfg = {}, jaal::run_options opt = {}, jaal::prog::flags_t<P> fla
     // Flags: the data the run starts with (a program's `using Flags`), handed
     // to its init(Model&, const Flags&). A program without Flags passes none.
     return jaal::run<P>(host, std::move(opt), jaal::durable<P>{}, std::move(flags));
+    }();   // host, then the terminal, are torn down here: the screen is restored
+    if (held) held->say();
+    return code;
 }
 
 }  // namespace maya

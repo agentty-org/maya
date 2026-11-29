@@ -270,6 +270,14 @@ struct IoVec {
 #endif
 }
 
+[[nodiscard]] inline NativeHandle stderr_handle() noexcept {
+#if MAYA_PLATFORM_POSIX || MAYA_PLATFORM_MACOS
+    return STDERR_FILENO;
+#else
+    return ::GetStdHandle(STD_ERROR_HANDLE);
+#endif
+}
+
 // ============================================================================
 // stdin handle
 // ============================================================================
