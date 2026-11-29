@@ -75,6 +75,18 @@ public:
         std::string content;
     };
 
+    // A pre-built element that says whether it starts and/or ends with a
+    // filled panel. Filled shapes drop the blank row between a slot that
+    // ends with a panel and one that starts with one: a panel's half-block
+    // edges already leave half a row each, so two panels sit one row apart
+    // with no spacer, where a full blank would open a two-row hole.
+    // Elsewhere it is just its element.
+    struct Block {
+        Element el;
+        bool    panel_top    = false;
+        bool    panel_bottom = false;
+    };
+
     // Discriminated body slot. Each variant maps to a specific renderer:
     //   PlainText            → plain styled text
     //   MarkdownText         → maya::markdown(content)
@@ -89,7 +101,8 @@ public:
         MarkdownText,
         AgentTimeline::Config,
         Permission::Config,
-        Element>;
+        Element,
+        Block>;
 
     struct Config {
         std::string           glyph;
@@ -154,6 +167,22 @@ public:
         // build path; use that for the live turn whose content
         // mutates as tokens stream in.
         CacheId               hash_id;
+
+        // Whether the turn starts / ends with a panel (see Block), so a
+        // bare Turn nested as a Block can pass its edges up and a host can
+        // space whole turns the same way. A prompt is one panel; an agent
+        // turn with a header starts with that header, not a panel; an
+        // error banner closes the turn under its body.
+        [[nodiscard]] bool opens_with_panel() const noexcept {
+            if (from_user) return true;
+            if (!bare && !continuation) return false;
+            return !body.empty() && slot_panel_top(body.front());
+        }
+        [[nodiscard]] bool closes_with_panel() const noexcept {
+            if (from_user) return true;
+            if (!error.empty()) return false;
+            return !body.empty() && slot_panel_bottom(body.back());
+        }
     };
 
     explicit Turn(Config c)
@@ -198,17 +227,7 @@ private:
         //    (see Config::bare). Reuses the body-assembly loop below
         //    verbatim so the rows match an inline emit byte-for-byte.
         if (cfg.bare) {
-            std::vector<Element> rows;
-            rows.reserve(cfg.body.size() * 2);
-            bool emitted = false;
-            for (const auto& slot : cfg.body) {
-                Element rendered = render_slot(slot);
-                if (is_blank(rendered)) continue;
-                if (emitted) rows.push_back(blank().build());
-                rows.push_back(std::move(rendered));
-                emitted = true;
-            }
-            return (v(std::move(rows)) | grow(1.0f)).build();
+            return (v(assemble_body(cfg.body)) | grow(1.0f)).build();
         }
 
         // ── Header row: glyph + bold label + spacer + dim meta.
@@ -270,16 +289,7 @@ private:
         //    flush into the bordered actions card, fusing two distinct
         //    sections into one wall of text. Skipped slots (is_blank)
         //    don't trigger the gap so empty bodies stay zero-row.
-        std::vector<Element> body_rows;
-        body_rows.reserve(cfg.body.size() * 2);
-        bool any_emitted = false;
-        for (const auto& slot : cfg.body) {
-            Element rendered = render_slot(slot);
-            if (is_blank(rendered)) continue;
-            if (any_emitted) body_rows.push_back(blank().build());
-            body_rows.push_back(std::move(rendered));
-            any_emitted = true;
-        }
+        std::vector<Element> body_rows = assemble_body(cfg.body);
 
         // ── Optional error banner under body.
         auto error_row = h(
@@ -381,10 +391,47 @@ private:
                 return p.build();
             } else if constexpr (std::is_same_v<T, Element>) {
                 return s;
+            } else if constexpr (std::is_same_v<T, Block>) {
+                return s.el;
             } else {
                 return blank();
             }
         }, slot);
+    }
+
+    // Whether a slot starts / ends with a filled panel (see Block). A
+    // tool timeline is all panels in the filled shape.
+    [[nodiscard]] static bool slot_panel_top(const BodySlot& s) noexcept {
+        if (const auto* b = std::get_if<Block>(&s)) return b->panel_top;
+        if (const auto* t = std::get_if<AgentTimeline::Config>(&s)) return !t->events.empty();
+        return false;
+    }
+    [[nodiscard]] static bool slot_panel_bottom(const BodySlot& s) noexcept {
+        if (const auto* b = std::get_if<Block>(&s)) return b->panel_bottom;
+        if (const auto* t = std::get_if<AgentTimeline::Config>(&s)) return !t->events.empty();
+        return false;
+    }
+
+    // The body rows: each non-blank slot, one blank row between neighbours.
+    // The filled shape drops that row between two panels -- their half-block
+    // lips already leave a row's worth of space -- so stacked tool panels
+    // sit one row apart instead of two.
+    [[nodiscard]] static std::vector<Element> assemble_body(const std::vector<BodySlot>& body) {
+        using namespace dsl;
+        std::vector<Element> rows;
+        rows.reserve(body.size() * 2);
+        const bool filled = look::filled();
+        bool any = false, prev_panel = false;
+        for (const auto& slot : body) {
+            Element rendered = render_slot(slot);
+            if (is_blank(rendered)) continue;
+            if (any && !(filled && prev_panel && slot_panel_top(slot)))
+                rows.push_back(blank().build());
+            rows.push_back(std::move(rendered));
+            prev_panel = slot_panel_bottom(slot);
+            any = true;
+        }
+        return rows;
     }
 
     // A slot rendered to a TextElement with empty content is "blank" —

@@ -282,17 +282,16 @@ private:
     // and its output fills the rest. A model mostly calls one tool per
     // message, so a card per batch read as a stack of one-call boxes; with
     // the calls themselves as the blocks, consecutive calls read as one
-    // list whichever batch they came in. Calls in a batch are spaced by
-    // one blank row, the same gap the Turn puts between batches.
+    // list whichever batch they came in. Panels stack with no spacer, in a
+    // batch and (Turn::assemble_body) across batches alike.
     [[nodiscard]] Element build_filled() const {
         using namespace dsl;
         std::vector<Element> rows;
         rows.reserve(cfg_.events.size() * 2 + 2);
         for (std::size_t i = 0; i < cfg_.events.size(); ++i) {
             const auto& ev = cfg_.events[i];
-            // Appended before the next call, so a live batch only ever
-            // grows at its bottom.
-            if (i > 0) rows.push_back(blank());
+            // No spacer: a panel's half-block lips already leave half a
+            // row above and below it, so neighbours sit a row apart.
             const bool terminal = ev.status == AgentEventStatus::Done
                                || ev.status == AgentEventStatus::Failed
                                || ev.status == AgentEventStatus::Rejected
@@ -343,15 +342,19 @@ private:
             h(std::move(detail_el)) | shrink(1.0f)
         ) | grow(1.0f)).build());
 
-        // The calls an agent made: one quiet row each, indented under it.
+        // Everything under the header -- an agent's calls, live progress,
+        // the output -- sits in a WELL: a band a shade darker than the
+        // panel, starting under the tool name, so the header reads as the
+        // panel's title and the output as what it holds.
+        std::vector<Element> well;
+        // The calls an agent made: one quiet row each.
         if (ev.children && !ev.children->empty()) {
             const Style dim_st = Style{}.with_fg(Color::slot(ThemeSlot::Muted));
             if (ev.children_hidden > 0)
-                in.push_back(text("  " + std::string{look::mark::more} + " "
-                                  + std::to_string(ev.children_hidden) + " earlier", dim_st).build());
+                well.push_back(text(std::string{look::mark::more} + " "
+                                    + std::to_string(ev.children_hidden) + " earlier", dim_st).build());
             for (const auto& kid : *ev.children)
-                in.push_back((h(
-                    text("  ") | shrink(0.0f),
+                well.push_back((h(
                     status_icon(kid.status, 0) | shrink(0.0f),
                     text(" ") | shrink(0.0f),
                     text(kid.name, Style{}.with_fg(kid.category_color)) | nowrap | shrink(0.0f),
@@ -361,19 +364,27 @@ private:
         }
         if (active)
             for (const auto& line : ev.trailer)
-                in.push_back((h(text("  "), text(line, Style{}.with_fg(Color::slot(ThemeSlot::Text)))
-                                | clip | shrink(1.0f)) | grow(1.0f)).build());
+                well.push_back((h(text(line, Style{}.with_fg(Color::slot(ThemeSlot::Text)))
+                                  | clip | shrink(1.0f)) | grow(1.0f)).build());
 
-        // The output, under the header in the same panel.
         // A settled call's body may live only behind body_shared.
         const ToolBodyPreview::Config& body = ev.body_shared ? *ev.body_shared : ev.body;
         if (body.kind != ToolBodyPreview::Kind::None) {
             Element body_el = ToolBodyPreview{body}.build();
             const auto* t = as_text(body_el);
-            if (!(t && t->content.empty())) in.push_back(std::move(body_el));
+            if (!(t && t->content.empty())) well.push_back(std::move(body_el));
         }
-        // Nested in the outer card, so its fill is the card's fill tinted
-        // again toward the tool's hue: a deeper well for the call.
+        if (!well.empty()) {
+            // Indented two cells, so it starts at the name chip; a cell of
+            // padding inside puts the text under the name itself. Without
+            // measurable colours there is no shade to mix, and the indent
+            // alone sets the output apart.
+            auto box = vstack().padding(0, 1, 0, 1);
+            if (const auto bg = well_bg(ev.status, ev.category_color)) box = std::move(box).bg(*bg);
+            in.push_back((h(text("  ") | shrink(0.0f),
+                            std::move(box)(std::move(well)) | grow(1.0f)) | grow(1.0f)).build());
+        }
+        // The call's panel, tinted toward its hue.
         out.push_back(vstack()
             .align_self(Align::Stretch)
             .border(BorderStyle::Card, chip_hue(ev.status, ev.category_color))
@@ -772,6 +783,19 @@ private:
         auto mix = [](int a, int b) {
             return static_cast<uint8_t>(a + (b - a) * 22 / 100);
         };
+        return Color::rgb(mix(bg.r(), hc.r()), mix(bg.g(), hc.g()), mix(bg.b(), hc.b()));
+    }
+
+    // The well under a filled call's header: the canvas tinted only 4%
+    // toward the call's hue. The call's panel is 11%, so the well reads as
+    // a recess in it -- darker on a dark theme, paler on a light one -- yet
+    // still of the same hue. nullopt when the colours can't be measured.
+    static std::optional<Color> well_bg(AgentEventStatus s, Color cat) {
+        const Theme& th = theme::live();
+        const auto hc = theme::measure(th.resolve(chip_hue(s, cat)));
+        const auto bg = theme::measure(th.resolve(Color::slot(ThemeSlot::Background)), true);
+        if (!hc.has_channels() || !bg.has_channels()) return std::nullopt;
+        auto mix = [](int a, int b) { return static_cast<uint8_t>(a + (b - a) * 4 / 100); };
         return Color::rgb(mix(bg.r(), hc.r()), mix(bg.g(), hc.g()), mix(bg.b(), hc.b()));
     }
 

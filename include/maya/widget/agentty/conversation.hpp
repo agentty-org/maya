@@ -189,6 +189,15 @@ public:
         return compact ? 1 : 3;
     }
 
+    // Whether two turns get a gap between them at all. In a filled shape a
+    // turn that ends with a panel (a tool call) and one that starts with a
+    // panel (a prompt) already sit a row apart, half a row from each
+    // panel's half-block lip, so a gap there would leave a two-row hole.
+    // Framed shapes always take the gap.
+    [[nodiscard]] static bool gap_between(bool after_panel, bool before_panel) noexcept {
+        return !(look::filled() && after_panel && before_panel);
+    }
+
     // The gap minus its trailing blank: what replayed history adds above a
     // live frame whose top padding row stands in for that blank.
     [[nodiscard]] static Element gap_lead(bool compact) {
