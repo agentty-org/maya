@@ -168,6 +168,12 @@ public:
         // mutates as tokens stream in.
         CacheId               hash_id;
 
+        // A continuation that resumes a turn split into several blocks: one
+        // blank row above its body, inside its rail -- the gap the body
+        // would have had between these slots had they been one Turn. A host
+        // leaves it off where the filled shape stacks panel on panel.
+        bool                  gap_above = false;
+
         // Whether the turn starts / ends with a panel (see Block), so a
         // bare Turn nested as a Block can pass its edges up and a host can
         // space whole turns the same way. A prompt is one panel; an agent
@@ -290,6 +296,8 @@ private:
         //    sections into one wall of text. Skipped slots (is_blank)
         //    don't trigger the gap so empty bodies stay zero-row.
         std::vector<Element> body_rows = assemble_body(cfg.body);
+        if (cfg.gap_above && !body_rows.empty())
+            body_rows.insert(body_rows.begin(), blank().build());
 
         // ── Optional error banner under body.
         auto error_row = h(
