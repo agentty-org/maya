@@ -746,16 +746,12 @@ private:
     // so the body is a faint sibling of the header band. Under theme::native
     // the colours can't be measured, so no panel is painted there.
     static Color panel_bg(AgentEventStatus s, Color cat) {
-        const Theme& th = theme::live();
-        const auto bg = theme::measure(th.resolve(Color::slot(ThemeSlot::Background)), true);
-        const auto fg = theme::measure(th.resolve(Color::slot(ThemeSlot::Text)));
-        if (!bg.has_channels() || !fg.has_channels())
-            return Color::default_color();
-        // The raised surface, faintly tinted with the row's hue (OKLab).
-        LitColor p = oklab::mix(bg, fg, 0.06);
-        if (const auto hc = theme::measure(th.resolve(chip_hue(s, cat))); hc.has_channels())
-            p = oklab::mix(p, hc, 0.06);
-        return Color::rgb(p.r(), p.g(), p.b());
+        // The raised surface, faintly tinted with the row's hue; backs off
+        // so the body text still reads (theme::tinted).
+        if (const auto raised = theme::tinted(Color::slot(ThemeSlot::Background),
+                                              Color::slot(ThemeSlot::Text), 0.06))
+            if (const auto p = theme::tinted(*raised, chip_hue(s, cat), 0.06)) return *p;
+        return Color::default_color();
     }
 
     // The hue a row is drawn in: its category, red when failed, yellow when
@@ -771,12 +767,7 @@ private:
     // the row's hue, so it reads as the chip's lighter (or, on a light
     // theme, paler) sibling. nullopt when either colour can't be measured.
     static std::optional<Color> band_bg(AgentEventStatus s, Color cat) {
-        const Theme& th = theme::live();
-        const auto hc = theme::measure(th.resolve(chip_hue(s, cat)));
-        const auto bg = theme::measure(th.resolve(Color::slot(ThemeSlot::Background)), true);
-        if (!hc.has_channels() || !bg.has_channels()) return std::nullopt;
-        const LitColor m = oklab::mix(bg, hc, 0.22);
-        return Color::rgb(m.r(), m.g(), m.b());
+        return theme::tinted(Color::slot(ThemeSlot::Background), chip_hue(s, cat), 0.22);
     }
 
     // The well under a filled call's header: the canvas tinted only 4%
@@ -784,12 +775,7 @@ private:
     // a recess in it -- darker on a dark theme, paler on a light one -- yet
     // still of the same hue. nullopt when the colours can't be measured.
     static std::optional<Color> well_bg(AgentEventStatus s, Color cat) {
-        const Theme& th = theme::live();
-        const auto hc = theme::measure(th.resolve(chip_hue(s, cat)));
-        const auto bg = theme::measure(th.resolve(Color::slot(ThemeSlot::Background)), true);
-        if (!hc.has_channels() || !bg.has_channels()) return std::nullopt;
-        const LitColor m = oklab::mix(bg, hc, 0.04);
-        return Color::rgb(m.r(), m.g(), m.b());
+        return theme::tinted(Color::slot(ThemeSlot::Background), chip_hue(s, cat), 0.04);
     }
 
     // The tool name as a chip: bold ink on a solid fill of the row's hue.

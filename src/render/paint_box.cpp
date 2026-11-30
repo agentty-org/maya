@@ -42,17 +42,10 @@ void paint_box(const PaintCtx& c, const BoxElement& node) {
         if (!edge_color) edge_color = node.style.fg;
     }
     if (node.has_border() && node.border.style == BorderStyle::Card) {
-        const Theme& th = theme::live();
-        const LitColor base = theme::measure(
-            th.resolve(outer_bg ? *outer_bg : Color::slot(ThemeSlot::Background)), /*as_bg=*/true);
-        const LitColor tow = theme::measure(
-            th.resolve(edge_color ? *edge_color : Color::slot(ThemeSlot::Text)), /*as_bg=*/false);
-        if (base.has_channels() && tow.has_channels()) {
-            // The card: the surface it sits on, 11% toward its accent, in
-            // OKLab so the tint keeps its hue instead of greying out.
-            const LitColor f = oklab::mix(base, tow, 0.11);
-            card_fill = Color::rgb(f.r(), f.g(), f.b());
-        }
+        // The card: the surface it sits on, 11% toward its accent in OKLab,
+        // backing off so the theme's text still reads on it (theme::tinted).
+        card_fill = theme::tinted(outer_bg ? *outer_bg : Color::slot(ThemeSlot::Background),
+                                  edge_color ? *edge_color : Color::slot(ThemeSlot::Text), 0.11);
     }
 
     // 1. Fill background if the box has a bg color.

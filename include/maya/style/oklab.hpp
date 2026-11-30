@@ -178,4 +178,28 @@ struct Lin { double r, g, b; };
     return min_contrast(first, bgs) >= min_contrast(second, bgs) ? first : second;
 }
 
+// The lowest contrast any of `inks` has against `surface`.
+[[nodiscard]] inline double ink_contrast(LitColor surface, std::initializer_list<LitColor> inks) noexcept {
+    double m = 1e9;
+    for (const LitColor& i : inks)
+        if (has_rgb(i)) m = std::min(m, contrast(i, surface));
+    return m == 1e9 ? 21.0 : m;
+}
+
+// A surface tinted from `base` toward `hue` by up to `t`, never so far that
+// any of `inks` drops below `target` on it. The tint backs off (t shrinks)
+// until the text drawn on it still reads; at worst it is `base` itself,
+// which the theme already guarantees. This is how every hue-tinted panel,
+// band, card and well is made, so a tint can never cost legibility.
+[[nodiscard]] inline LitColor tint(LitColor base, LitColor hue, double t,
+                                   std::initializer_list<LitColor> inks, double target) noexcept {
+    if (!has_rgb(base) || !has_rgb(hue)) return base;
+    const double floor = std::min(target, ink_contrast(base, inks));
+    for (int i = 0; i < 12 && t > 0.004; ++i, t *= 0.75) {
+        const LitColor c = mix(base, hue, t);
+        if (ink_contrast(c, inks) >= floor) return c;
+    }
+    return base;
+}
+
 }  // namespace maya::oklab

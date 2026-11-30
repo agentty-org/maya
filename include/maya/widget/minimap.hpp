@@ -44,7 +44,7 @@ struct MinimapConfig {
     int                    width  = 16; // columns
     MinimapTheme           theme  = {};
     syntax::Lang           lang   = syntax::Lang::Generic; // Generic => flat ink
-    syntax::HighlightTheme syntax = syntax::themes::github_dark;
+    syntax::HighlightTheme syntax = syntax::themes::terminal;   // the live theme's syntax slots
 };
 
 class Minimap {

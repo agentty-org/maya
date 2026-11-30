@@ -25,7 +25,7 @@
 namespace maya {
 
 struct InlayHintTheme {
-    syntax::HighlightTheme syntax = syntax::themes::github_dark;
+    syntax::HighlightTheme syntax = syntax::themes::terminal;   // the live theme's syntax slots
     Color code = Color::slot(ThemeSlot::Text);
     Color hint = Color::slot(ThemeSlot::Muted); // inlay chip text
     Color edge = Color::slot(ThemeSlot::Border);

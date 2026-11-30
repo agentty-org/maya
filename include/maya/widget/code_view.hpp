@@ -41,7 +41,7 @@ enum class LineMark : uint8_t { None, Added, Modified, Deleted, Warning, Error }
 
 // ── Theme — foreground colours only; the terminal owns the background ───────
 struct CodeViewTheme {
-    syntax::HighlightTheme syntax = syntax::themes::github_dark;
+    syntax::HighlightTheme syntax = syntax::themes::terminal;   // the live theme's syntax slots
 
     Color gutter_fg     = Color::slot(ThemeSlot::Muted); // idle line numbers
     Color gutter_active = Color::slot(ThemeSlot::Text); // current line number

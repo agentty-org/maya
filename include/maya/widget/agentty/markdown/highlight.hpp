@@ -129,6 +129,13 @@ inline constexpr HighlightTheme terminal = [] {
     return t;
 }();
 
+// ── Fixed decks: opt-in only ─────────────────────────────────────────────────────
+// The decks below state literal colours and do NOT follow the theme. No
+// widget defaults to one (every syntax default is `terminal` above, the
+// theme's own slots); a host that wants a fixed deck regardless of the
+// user's scheme passes it explicitly. They are not contrast-checked against
+// the canvas, because they bring their own idea of one.
+
 // Monokai (truecolor). The roadmap's named example.
 inline constexpr HighlightTheme monokai = [] {
     HighlightTheme t{};

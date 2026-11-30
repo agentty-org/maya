@@ -125,13 +125,49 @@ def ident(name: str, taken: set[str] | None = None) -> str:
     return s
 
 
-def mix(a: int, b: int, t: float) -> int:
-    """Blend two 0xRRGGBB colors, t=0 -> a, t=1 -> b."""
+def _lin(v: float) -> float:
+    return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+
+def _gam(v: float) -> float:
+    v = min(max(v, 0.0), 1.0)
+    return 12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055
+
+
+def to_oklab(c: int):
+    r, g, b = (_lin(((c >> s) & 0xFF) / 255.0) for s in (16, 8, 0))
+    l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+
+
+def from_oklab(L: float, a: float, b: float) -> int:
+    l_ = L + 0.3963377774 * a + 0.2158037573 * b
+    m_ = L - 0.1055613458 * a - 0.0638541728 * b
+    s_ = L - 0.0894841775 * a - 1.2914855480 * b
+    l, m, s = l_ ** 3, m_ ** 3, s_ ** 3
+    rgb = (+4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+           -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+           -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)
     out = 0
-    for sh in (16, 8, 0):
-        ca, cb = (a >> sh) & 0xFF, (b >> sh) & 0xFF
-        out |= int(round(ca + (cb - ca) * t)) << sh
+    for v in rgb:
+        out = (out << 8) | int(round(_gam(v) * 255))
     return out
+
+
+def mix(a: int, b: int, t: float) -> int:
+    """Blend two 0xRRGGBB colors in OKLab, t=0 -> a, t=1 -> b.
+
+    OKLab (the space CSS Color 4 standardised, and what maya's runtime uses
+    in style/oklab.hpp) keeps a tint on hue and moves it evenly. The old
+    per-channel sRGB blend greyed a background-to-blue wash and pushed it
+    toward purple halfway.
+    """
+    x, y = to_oklab(a), to_oklab(b)
+    return from_oklab(*(p + (q - p) * t for p, q in zip(x, y)))
 
 
 def luma(c: int) -> float:
@@ -222,19 +258,10 @@ def theme_of(p: dict) -> dict:
         "text":         fg,
         "inverse_text": bg,
         "muted":        readable(c[8], bg, fg),   # bright black, floored
-        "surface":      lift(bg, 0.06),
         "background":   bg,
-        "border":       lift(bg, 0.22),
-        "diff_added":   mix(bg, c[2], 0.22),
-        "diff_removed": mix(bg, c[1], 0.22),
-        "diff_changed": mix(bg, c[4], 0.18),
-        "highlight":    mix(bg, c[4], 0.30),
-        "selection":    mix(bg, c[4], 0.24),
         "cursor":       p.get("cursorColor", fg),
         "link":         c[6],
-        "placeholder":  lift(bg, 0.34),
-        "shadow":       mix(bg, 0x000000, 0.45) if dark else mix(bg, 0x000000, 0.18),
-        "overlay":      lift(bg, 0.10),
+        **chrome_of(fg, bg, c[4], c[2], c[1], dark),
     }
 
 
@@ -258,12 +285,79 @@ def emit(cpp_ident: str, t: dict) -> str:
     return f"inline constexpr Theme {cpp_ident} {{\n{body}\n}};\n"
 
 
+def chrome_of(fg: int, bg: int, primary: int, success: int, error: int,
+              dark: bool) -> dict:
+    """The derived chrome slots, from the few palette colours they need.
+
+    Split out of theme_of so --rederive can recompute them from an existing
+    header, where every input is already a stated slot.
+    """
+    def lift(base, t):
+        return mix(base, fg, t)
+
+    # A surface derived from the canvas must stay on the canvas's side of
+    # light/dark, or text meant for the canvas reads on it inverted. A mid-
+    # tone canvas (Hot Dog Stand's red) can cross when washed toward a light
+    # hue; back the wash off until it doesn't.
+    def wash(hue, t):
+        side = luma(bg) > 0.5
+        c = mix(bg, hue, t)
+        while t > 0.01 and (luma(c) > 0.5) != side:
+            t *= 0.7
+            c = mix(bg, hue, t)
+        return c if (luma(c) > 0.5) == side else bg
+    return {
+        "surface":      lift(bg, 0.06),
+        "border":       lift(bg, 0.22),
+        "diff_added":   wash(success, 0.22),
+        "diff_removed": wash(error, 0.22),
+        "diff_changed": wash(primary, 0.18),
+        "highlight":    mix(bg, primary, 0.30),
+        "selection":    mix(bg, primary, 0.24),
+        "placeholder":  lift(bg, 0.34),
+        "shadow":       mix(bg, 0x000000, 0.45) if dark else mix(bg, 0x000000, 0.18),
+        "overlay":      lift(bg, 0.10),
+    }
+
+
+def rederive(path: str) -> int:
+    """Recompute every derived slot of an existing header in place.
+
+    Offline: no upstream fetch, so the scheme set and the authored palette
+    stay exactly as they are; only the derivation (now OKLab) changes.
+    """
+    src = Path(path).read_text()
+    block = re.compile(r"inline constexpr Theme (\w+) \{\n(.*?)\n\};", re.S)
+    slot = re.compile(r"\.(\w+)\s*=\s*Color::hex\(0x([0-9A-Fa-f]{6})\)")
+    n = 0
+
+    def redo(m):
+        nonlocal n
+        t = {k: int(v, 16) for k, v in slot.findall(m.group(2))}
+        if set(t) != set(SLOTS):
+            return m.group(0)
+        t.update(chrome_of(t["text"], t["background"], t["primary"], t["success"],
+                           t["error"], luma(t["background"]) < 0.5))
+        n += 1
+        return emit(m.group(1), t).rstrip("\n")
+
+    out = block.sub(redo, src)
+    Path(path).write_text(out)
+    print(f"rederived {n} schemes in {path}", file=sys.stderr)
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--all", action="store_true",
                     help="every scheme in the upstream repo, not the curated set")
+    ap.add_argument("--rederive", action="store_true",
+                    help="recompute the derived slots of the existing header, offline")
     ap.add_argument("-o", "--out", default="include/maya/style/schemes.hpp")
     args = ap.parse_args()
+
+    if args.rederive:
+        return rederive(args.out)
 
     if args.all:
         import json

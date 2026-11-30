@@ -877,6 +877,28 @@ inline constexpr double kInkContrast = 4.5, kQuietContrast = 3.0;
     return complete_theme(in, kInkContrast, kQuietContrast);
 }
 
+// A hue-tinted surface for the live theme: `base` (a slot or colour) moved
+// toward `hue` by up to `t` in OKLab, backing off so the theme's text still
+// reads 4.5:1 and its muted ink 3:1 on it. nullopt when the colours can't
+// be measured (native without a reported background): there is nothing to
+// tint, and the caller draws its untinted fallback.
+//
+// Every tinted panel, band, card fill and well goes through here, so the
+// contrast guarantee covers them too (tests/theme_contract_test.cpp).
+[[nodiscard]] inline std::optional<Color> tinted(Color base, Color hue, double t) noexcept {
+    const Theme& th = live();
+    const LitColor b = measure(th.resolve(base), /*as_bg=*/true);
+    const LitColor h = measure(th.resolve(hue));
+    if (b.kind() != ColorKind::Rgb || h.kind() != ColorKind::Rgb) return std::nullopt;
+    const LitColor tx = measure(th.resolve(Color::slot(ThemeSlot::Text)));
+    const LitColor mu = measure(th.resolve(Color::slot(ThemeSlot::Muted)));
+    LitColor c = oklab::tint(b, h, t, {tx}, kInkContrast);
+    // Muted ink has a lower bar; only back off further if it would drop under it.
+    if (mu.kind() == ColorKind::Rgb && oklab::contrast(mu, c) < std::min(kQuietContrast, oklab::contrast(mu, b)))
+        c = oklab::tint(b, h, t, {mu}, kQuietContrast);
+    return Color::rgb(c.r(), c.g(), c.b());
+}
+
 // complete_theme, memoised on the source theme's value. Hosts publish the
 // theme every frame (that is how `auto` follows a tmux detach); completing
 // is ~10k OKLab conversions, so the answer for the last source is kept.

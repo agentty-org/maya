@@ -320,14 +320,8 @@ std::vector<Element> Panel::render_item(const Item& r, int index) const {
     // 16% toward the cursor bar's hue, so the selection reads in the same
     // colour as its edge bar (like a tool card's header band). Falls back to
     // the theme's surface when the colours can't be measured (native).
-    const Color row_bg = [&]() -> Color {
-        const Theme& lt = theme::live();
-        const auto hc = lt.resolve(th.cursor);
-        const auto bg = lt.resolve(Color::slot(ThemeSlot::Background));
-        if (!hc.has_channels() || !bg.has_channels()) return th.row_bg;
-        auto mix = [](int a, int b) { return static_cast<uint8_t>(a + (b - a) * 16 / 100); };
-        return Color::rgb(mix(bg.r(), hc.r()), mix(bg.g(), hc.g()), mix(bg.b(), hc.b()));
-    }();
+    const Color row_bg = theme::tinted(Color::slot(ThemeSlot::Background), th.cursor, 0.16)
+                             .value_or(th.row_bg);
 
     // Applied per-run AND as the base style, because runs must cover the
     // content in order and cannot overlap — a tint laid over the top would
