@@ -1396,8 +1396,9 @@ inline constexpr ThemeSlot kNativeSlot[] = {
 [[nodiscard]] inline Color rail_ink(bool add) noexcept {
     if (theme_has_rgb()) return Color::slot(ThemeSlot::InverseText);
     if (const auto n = native_inks(); n.ok) {
+        // ok means every reported colour was Rgb; say so where it's read.
         const LitColor bg = theme::measure(LitColor{Color::default_color()}, true);
-        return Color::rgb(bg.r(), bg.g(), bg.b());
+        if (bg.has_channels()) return Color::rgb(bg.r(), bg.g(), bg.b());
     }
     return Color::slot(add ? ThemeSlot::Success : ThemeSlot::Error);
 }
