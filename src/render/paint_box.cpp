@@ -91,7 +91,7 @@ void paint_box(const PaintCtx& c, const BoxElement& node) {
             paint_border_titled(canvas, node.border, abs_rect, pool.intern(edge), pool.intern(title));
         } else {
             BorderConfig round = node.border;
-            round.style = BorderStyle::Round;
+            round.style = BorderStyle::Single;   // square, like the stroke shape
             Style bs = node.style;
             if (edge_color) bs = bs.with_fg(*edge_color);
             paint_border(canvas, round, abs_rect, pool.intern(bs));

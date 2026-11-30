@@ -940,8 +940,8 @@ private:
 
     static std::string_view tree_glyph(std::size_t idx, std::size_t total) {
         if (total == 1)        return "\xe2\x94\x80\xe2\x94\x80";  // ──
-        if (idx == 0)          return "\xe2\x95\xad\xe2\x94\x80";  // ╭─
-        if (idx + 1 == total)  return "\xe2\x95\xb0\xe2\x94\x80";  // ╰─
+        if (idx == 0)          return "\xe2\x94\x8c\xe2\x94\x80";  // ┌─
+        if (idx + 1 == total)  return "\xe2\x94\x94\xe2\x94\x80";  // └─
         return                        "\xe2\x94\x9c\xe2\x94\x80";  // ├─
     }
 

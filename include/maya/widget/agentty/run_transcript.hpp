@@ -8,12 +8,12 @@
 // host writes them. Every escape (colour, scroll margins, cursor, title) is
 // decided here, so the host never spells one:
 //
-//   ╭─ running ─ Ctrl-C to stop ──────────────
+//   ┌─ running ─ Ctrl-C to stop ──────────────
 //   $ npm test
 //   … the child's own output, scrolling …
 //   ⣷ running… 12s · npm · Ctrl-C to stop      ← pinned bottom row
 //
-//   ╰─ ✓ done  exit 0  ·  12s
+//   └─ ✓ done  exit 0  ·  12s
 //      press any key to return to agentty…
 //
 // `styled` is false for a pipe, NO_COLOR or TERM=dumb: then only the plain
@@ -51,7 +51,7 @@ public:
     [[nodiscard]] std::string header(std::string_view command) const {
         std::string s;
         s += sgr("2");
-        s += "\xe2\x95\xad\xe2\x94\x80 running \xe2\x94\x80 Ctrl-C to stop ";   // ╭─ running ─ … 
+        s += "\xe2\x94\x8c\xe2\x94\x80 running \xe2\x94\x80 Ctrl-C to stop ";   // ┌─ running ─ … 
         for (int i = 0; i < 50; ++i) s += "\xe2\x94\x80";                         // ─
         s += sgr("0");
         s += "\n";
@@ -67,7 +67,7 @@ public:
     // result card when the command finishes). Starts on a fresh line.
     [[nodiscard]] std::string captured_header(std::string_view command) const {
         std::string s = sgr("2");
-        s += "\n\xe2\x95\xad\xe2\x94\x80 running \xe2\x94\x80 (output shown when it finishes) "
+        s += "\n\xe2\x94\x8c\xe2\x94\x80 running \xe2\x94\x80 (output shown when it finishes) "
              "\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80";
         s += sgr("0") + "\n" + sgr("36") + "$ " + sgr("0") + sgr("1");
         s += command;
@@ -138,10 +138,10 @@ public:
     [[nodiscard]] std::string footer(Outcome o, int exit_code, long secs, bool fresh_line = true) const {
         std::string s = fresh_line ? "\n" : "";
         switch (o) {
-            case Outcome::Stopped: s += sgr("33") + "\xe2\x95\xb0\xe2\x94\x80 \xe2\x96\xa0 stopped"; break;  // ╰─ ■
-            case Outcome::Done:    s += sgr("32") + "\xe2\x95\xb0\xe2\x94\x80 \xe2\x9c\x93 done";    break;  // ╰─ ✓
-            case Outcome::Failed:  s += sgr("31") + "\xe2\x95\xb0\xe2\x94\x80 \xe2\x9c\x97 failed";  break;  // ╰─ ✗
-            case Outcome::TimedOut: s += sgr("33") + "\xe2\x95\xb0\xe2\x94\x80 \xe2\x96\xa0 timed out"; break;
+            case Outcome::Stopped: s += sgr("33") + "\xe2\x94\x94\xe2\x94\x80 \xe2\x96\xa0 stopped"; break;  // └─ ■
+            case Outcome::Done:    s += sgr("32") + "\xe2\x94\x94\xe2\x94\x80 \xe2\x9c\x93 done";    break;  // └─ ✓
+            case Outcome::Failed:  s += sgr("31") + "\xe2\x94\x94\xe2\x94\x80 \xe2\x9c\x97 failed";  break;  // └─ ✗
+            case Outcome::TimedOut: s += sgr("33") + "\xe2\x94\x94\xe2\x94\x80 \xe2\x96\xa0 timed out"; break;
         }
         s += sgr("0");
         s += sgr("2");

@@ -367,8 +367,8 @@ struct Shape {
 };
 
 inline constexpr Shape kShapes[] = {
-    {"stroke", "rounded frames and lines, a heavy rail",
-     BorderStyle::Round, BorderStyle::Round, BorderStyle::Dashed, BorderStyle::Bold,
+    {"stroke", "square frames and lines, a heavy rail",
+     BorderStyle::Single, BorderStyle::Single, BorderStyle::Dashed, BorderStyle::Bold,
      "\xe2\x9d\xaf ", "\xe2\x94\x8a ", "\xe2\x9d\xaf "},                     // ❯ ┊ ❯
     {"fill", "filled panels and solid accent bars, no lines",
      BorderStyle::Card, BorderStyle::Card, BorderStyle::None, BorderStyle::Bar,
