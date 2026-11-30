@@ -466,3 +466,6 @@ static_assert(detail::shapes_are_one_column(),
               "a shape's prompt/more/cursor must be one glyph and a space, and stroke first");
 
 } // namespace maya::look
+
+// The thinking-row styles live beside the shapes; one include gets both.
+#include "thinking.hpp"

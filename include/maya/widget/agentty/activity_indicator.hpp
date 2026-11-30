@@ -45,6 +45,7 @@
 #include "../../element/element.hpp"
 #include "../../element/text.hpp"   // StyledRun, TextElement
 #include "../../style/color.hpp"
+#include "thinking.hpp"
 
 namespace maya {
 
@@ -81,6 +82,33 @@ public:
         const std::int64_t now_ms =
             std::max<std::int64_t>(0, ::maya::anim_now_ms());
 
+        // Any style but the tape (look/thinking.hpp) draws itself.
+        if (const auto& style = look::thinking(); style.draw) {
+            if (style.step_ms > 0)
+                anim::keep_animating_after(style.step_ms - (now_ms % style.step_ms));
+            constexpr std::int64_t kWordMs = 3200;   // each word's turn
+            const std::int64_t turn = now_ms / kWordMs;
+            std::string_view word = "thinking";
+            if (!cfg_.words.empty()) {
+                std::uint64_t x = static_cast<std::uint64_t>(turn + 1) * 0x9E3779B97F4A7C15ull;
+                x ^= x >> 30; x *= 0xBF58476D1CE4E5B9ull; x ^= x >> 27;
+                word = cfg_.words[static_cast<std::size_t>(x % cfg_.words.size())];
+                if (style.step_ms > 0)   // a new word is a visible change too
+                    anim::keep_animating_after(kWordMs - (now_ms % kWordMs));
+            }
+            return dsl::component([draw = style.draw, now_ms, word, accent = cfg_.edge_color,
+                                   detail = cfg_.detail, turn](int w, int) -> Element {
+                look::ThinkingFrame f;
+                f.now_ms    = now_ms;
+                f.width     = w;
+                f.accent    = accent;
+                f.word      = word;
+                f.word_ms   = now_ms - turn * kWordMs;
+                f.word_span = kWordMs;
+                f.detail    = detail;
+                return draw(f);
+            });
+        }
         const Color muted     = Color::slot(ThemeSlot::Muted);
         const Color highlight = cfg_.edge_color;
         const Color sweep_fg  = Color::slot(ThemeSlot::Text);

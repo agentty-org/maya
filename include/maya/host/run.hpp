@@ -50,7 +50,6 @@
 #include <cstdio>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -79,15 +78,17 @@ namespace host_detail {
 // and the worst, faults in order. A host that installed its own `slow` /
 // `faults` keeps them, and a stderr that is not a terminal (redirected to a
 // log) is left to jaal, since a line there breaks nothing.
+//
+// No lock: jaal calls `slow` and `faults` on the loop thread only (a fold
+// is timed there, and task faults are drained there before they are
+// reported), and say() runs on that same thread after jaal::run returns.
 struct held_reports {
     struct slow_stat { std::size_t count = 0; double worst_ms = 0; };
-    std::mutex mu;
     std::map<std::string, slow_stat, std::less<>> slow;
     std::vector<std::string> faults;
     double budget_ms = 0;
 
-    void say() {
-        const std::lock_guard lk{mu};
+    void say() const {
         for (const auto& [name, s] : slow)
             std::fprintf(stderr, "jaal: slow update: %s x%zu, worst %.1f ms (budget %.1f ms)\n",
                          name.c_str(), s.count, s.worst_ms, budget_ms);
@@ -103,7 +104,6 @@ inline std::shared_ptr<held_reports> hold_reports(jaal::kernel::options& k) {
     if (!k.slow)
         k.slow = [held](std::string_view leaf, std::size_t, std::chrono::nanoseconds took) {
             const double ms = std::chrono::duration<double, std::milli>(took).count();
-            const std::lock_guard lk{held->mu};
             auto it = held->slow.find(leaf);
             if (it == held->slow.end()) it = held->slow.emplace(std::string{leaf}, held_reports::slow_stat{}).first;
             ++it->second.count;
@@ -114,7 +114,6 @@ inline std::shared_ptr<held_reports> hold_reports(jaal::kernel::options& k) {
             const auto site = to_string(f.site);
             std::string line = "fault in " + std::string{site.data(), site.size()} + ": " + f.what
                              + (f.stopping ? " (stopping)" : " (message dropped)");
-            const std::lock_guard lk{held->mu};
             if (held->faults.size() < 64) held->faults.push_back(std::move(line));
         };
     return held;

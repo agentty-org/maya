@@ -81,6 +81,10 @@ terminal/input.hpp: atomic
 # SCOPE (ShapeScope: a deferred component re-enters the shape it was made
 # under), set and restored on one thread around one build.
 widget/agentty/look.hpp: atomic thread_local
+# The thinking-row style in force: one byte published by the host each
+# frame and read by ActivityIndicator, the same publish-by-swap as the
+# shape slot above (no thread_local: nothing defers a build under it).
+widget/agentty/thinking.hpp: atomic
 
 # ── The markdown async result slot ───────────────────────────────────────
 # The parse itself runs on maya::exec (jaal's pool); markdown.hpp keeps the
