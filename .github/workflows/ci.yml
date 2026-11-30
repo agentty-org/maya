@@ -92,10 +92,9 @@ jobs:
           # gcc@16 for P1061 (jaal). Homebrew installs it as g++-16 on PATH.
           brew install gcc@16 cmake ninja || true
 
-      - name: Install Ninja (Windows)
-        if: runner.os == 'Windows'
-        uses: seanmiddleditch/gha-setup-ninja@v6
-
+      # Ninja ships with windows-latest's Visual Studio and msvc-dev-cmd puts
+      # it on PATH. The setup-ninja download action failed intermittently
+      # ("Invalid or unsupported zip format") and was never needed.
       - name: Setup MSVC (Windows)
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
@@ -169,9 +168,7 @@ jobs:
           pip3 install --break-system-packages pyte
           echo "CC=gcc-16"  >> "$GITHUB_ENV"
           echo "CXX=g++-16" >> "$GITHUB_ENV"
-      - name: Install Ninja (Windows)
-        if: runner.os == 'Windows'
-        uses: seanmiddleditch/gha-setup-ninja@v6
+      # Ninja: preinstalled with Visual Studio (see the build+test job).
       - name: Setup MSVC (Windows)
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
