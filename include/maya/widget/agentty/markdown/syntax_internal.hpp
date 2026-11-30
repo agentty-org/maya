@@ -72,15 +72,18 @@ struct LangFeatures {
 // copy off values that only change when the theme does — the tokeniser calls
 // these per token, so they must not allocate or lock, and they don't.
 //
-// The MAPPING is semantic, not literal: keyword=accent, string=success,
-// number/constant=warning, comment/punct=muted, and so on. That keeps the
-// familiar terminal look under `native` (whose slots are the named ANSI
-// colours) while letting a scheme recolour code in its own hues.
+// The MAPPING is semantic, not literal, and spreads code across the
+// theme's own palette the way editors do: keyword = accent (magenta),
+// function = primary (blue), type = info (cyan), string = success (green),
+// number/constant = warning (yellow), operator = error (red), comment and
+// punctuation = muted. Every one is a slot, so code takes each scheme's own
+// hues -- Dracula's purple keywords, Gruvbox's orange-yellow numbers -- and
+// under `native` the terminal's own ANSI colours.
 namespace syntax {
-    inline Style kw()       { return Style{}.with_fg(colors::heading3()); }
-    inline Style ctrl()     { return Style{}.with_fg(colors::heading3()).with_bold(); }
-    inline Style type()     { return Style{}.with_fg(colors::code_fg()); }
-    inline Style fn()       { return Style{}.with_fg(colors::heading1()); }
+    inline Style kw()       { return Style{}.with_fg(colors::image_fg()); }
+    inline Style ctrl()     { return Style{}.with_fg(colors::image_fg()).with_bold(); }
+    inline Style type()     { return Style{}.with_fg(colors::heading2()); }
+    inline Style fn()       { return Style{}.with_fg(colors::heading3()); }
     inline Style str()      { return Style{}.with_fg(colors::checkbox_fg()); }
     inline Style num()      { return Style{}.with_fg(colors::quote_bar()); }
     inline Style comment()  { return Style{}.with_fg(colors::code_lang()).with_italic(); }

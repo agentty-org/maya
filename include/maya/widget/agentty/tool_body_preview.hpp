@@ -2084,7 +2084,7 @@ private:
         (void)c;   // c was the legacy fg; kept in signature for callers
 
         const Style sign_st = bands
-            ? Style{}.with_bg(rail_bg).with_fg(fg_hi).with_bold()
+            ? Style{}.with_bg(rail_bg).with_fg(diff_palette::detail::rail_ink(is_add)).with_bold()
             : Style{}.with_fg(is_add ? Color::slot(ThemeSlot::Success) : Color::slot(ThemeSlot::Error)).with_bold();
         const Style body_st = bands
             ? Style{}.with_bg(bg).with_fg(fg_br)
@@ -2190,13 +2190,13 @@ private:
         // otherwise render full bright-color blocks per row.
         const bool bands = diff_bands_ok();
         const Style add_sign_st = bands
-            ? Style{}.with_bg(add_rail).with_fg(diff_palette::add_fg_hi).with_bold()
+            ? Style{}.with_bg(add_rail).with_fg(diff_palette::detail::rail_ink(true)).with_bold()
             : Style{}.with_fg(Color::slot(ThemeSlot::Success)).with_bold();
         const Style add_body_st = bands
             ? Style{}.with_bg(add_bg).with_fg(diff_palette::add_fg)
             : Style{}.with_fg(Color::slot(ThemeSlot::Success));
         const Style rem_sign_st = bands
-            ? Style{}.with_bg(rem_rail).with_fg(diff_palette::rem_fg_hi).with_bold()
+            ? Style{}.with_bg(rem_rail).with_fg(diff_palette::detail::rail_ink(false)).with_bold()
             : Style{}.with_fg(Color::slot(ThemeSlot::Error)).with_bold();
         const Style rem_body_st = bands
             ? Style{}.with_bg(rem_bg).with_fg(diff_palette::rem_fg)

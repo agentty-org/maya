@@ -1043,52 +1043,105 @@ inline const bool kResolverInstalled = [] {
 
 // ── The diff palette ───────────────────────────────────────────────
 //
-// The ONE place in the program that states colour literals on purpose,
-// and the reasoning is worth keeping because it is the exact opposite of
-// the rule everywhere else (agentty #45: a widget must name a role, not a
-// colour).
+// Green means added and red means removed: forty years of muscle memory,
+// the same in `git diff`, GitHub and every review tool. So a diff keeps its
+// meaning under every theme -- but it takes its green and red FROM the
+// theme, as theme SLOTS, so it follows a theme switch the instant it
+// happens, cards already on screen included (slots resolve at paint):
 //
-// A diff is not themed chrome. Green-means-added and red-means-removed is
-// forty years of muscle memory, the same in `git diff`, GitHub, every
-// review tool anyone has used. It is CONTENT, not decoration — closer to
-// syntax highlighting (which is also exempt) than to a button.
+//   band       DiffAdded / DiffRemoved -- the scheme's own green / red
+//              washed over its own background (gen_themes.py)
+//   code ink   Text, which the scheme already made readable on that
+//              background, and the band is only a light wash of it
+//   emphasis   Success / Error: changed words in the scheme's green / red
+//   rail       a solid Success / Error gutter with Background-coloured
+//              numbers, so the side of the change reads at a glance
+//   hunk       DiffChanged band, Info ink
 //
-// And unlike chrome, both sides of the pair have to be right TOGETHER.
-// Taking the band from a theme slot and the ink from anywhere else is
-// what broke: under theme::native the diff slots resolve to plain ANSI
-// green/red, whose real values only the terminal knows, so every attempt
-// to compute readable ink for them was guessing at a palette we cannot
-// read. Stating both sides is the only way to guarantee the pair.
+// Gruvbox diffs are gruvbox green, Dracula's are Dracula green, a light
+// theme gets pale bands with dark ink.
 //
-// Contrast measured (WCAG 2.1, AAA needs 7:1 for body text):
+// The literal values below are the fallback for a theme that states no RGB
+// (theme::native: plain ANSI names whose real values only the terminal
+// knows). There, a band from the ANSI green would be a solid green block
+// under the terminal's default text, so both sides of the pair are stated
+// instead. Contrast of the fallback (WCAG 2.1): add band 10.29:1, rail
+// 7.06:1; rem band 11.42:1, rail 8.92:1; hunk band 10.40:1.
 //
-//   add  band  10.29:1     rail  7.06:1
-//   rem  band  11.42:1     rail  8.92:1
-//   hunk band  10.40:1
-//
-// Dark, saturated bands with pale same-hue ink. Dark because the band has
-// to sit UNDER text without competing with it, saturated because on a
-// low-gamma screen it is channel separation rather than lightness that
-// carries hue — a greyish dark green reads as grey.
-//
-// Truecolor values, only used when the terminal has 256+ colours (see
-// ToolBodyPreview::diff_bands_ok). Below that the bands are dropped for
-// fg-only diff: there is no 16-colour background that reads as a band.
+// Only used when the terminal has 256+ colours (ToolBodyPreview::
+// diff_bands_ok); below that the bands are dropped for fg-only diff.
 namespace diff_palette {
-inline constexpr Color add_bg    = Color::hex(0x0A3D1C);
-inline constexpr Color add_rail  = Color::hex(0x11602A);
-inline constexpr Color add_fg    = Color::hex(0xC8F5D4);
-inline constexpr Color add_fg_hi = Color::hex(0xE4FBEA);
+namespace detail {
 
-inline constexpr Color rem_bg    = Color::hex(0x4A0E16);
-inline constexpr Color rem_rail  = Color::hex(0x7A1C24);
-inline constexpr Color rem_fg    = Color::hex(0xFCD4DC);
-inline constexpr Color rem_fg_hi = Color::hex(0xFFE8EC);
+enum class Ink : std::uint8_t {
+    add_bg, add_rail, add_fg, add_fg_hi,
+    rem_bg, rem_rail, rem_fg, rem_fg_hi,
+    hunk_bg, hunk_fg, hit_fg,
+};
 
-inline constexpr Color hunk_bg   = Color::hex(0x1E2555);
-inline constexpr Color hunk_fg   = Color::hex(0xCEDAFF);
-// A search hit on either band: pure white, brighter than both *_fg_hi.
-inline constexpr Color hit_fg    = Color::hex(0xFFFFFF);
+inline constexpr Color kFallback[] = {
+    Color::hex(0x0A3D1C), Color::hex(0x11602A), Color::hex(0xC8F5D4), Color::hex(0xE4FBEA),
+    Color::hex(0x4A0E16), Color::hex(0x7A1C24), Color::hex(0xFCD4DC), Color::hex(0xFFE8EC),
+    Color::hex(0x1E2555), Color::hex(0xCEDAFF), Color::hex(0xFFFFFF),
+};
+
+// The slot each role takes from a theme that states real colours.
+inline constexpr ThemeSlot kSlot[] = {
+    ThemeSlot::DiffAdded,   ThemeSlot::Success, ThemeSlot::Text, ThemeSlot::Success,
+    ThemeSlot::DiffRemoved, ThemeSlot::Error,   ThemeSlot::Text, ThemeSlot::Error,
+    ThemeSlot::DiffChanged, ThemeSlot::Info,    ThemeSlot::Text,
+};
+
+// Does the live theme state real colours for the slots a diff uses?
+// (theme::native does not; every generated scheme does.)
+[[nodiscard]] inline bool theme_has_rgb() noexcept {
+    const Theme& th = theme::live();
+    for (auto s : {ThemeSlot::DiffAdded, ThemeSlot::DiffRemoved, ThemeSlot::Text,
+                   ThemeSlot::Success, ThemeSlot::Error, ThemeSlot::Background})
+        if (!th.resolve(Color::slot(s)).has_channels()) return false;
+    return true;
+}
+
+[[nodiscard]] inline Color derive(Ink which) noexcept {
+    const auto i = static_cast<std::size_t>(which);
+    return theme_has_rgb() ? Color::slot(kSlot[i]) : kFallback[i];
+}
+
+// The rail's numbers sit on a solid Success / Error gutter: they take the
+// background colour (InverseText) under a real theme.
+[[nodiscard]] inline Color rail_ink(bool add) noexcept {
+    if (theme_has_rgb()) return Color::slot(ThemeSlot::InverseText);
+    return kFallback[static_cast<std::size_t>(add ? Ink::add_fg_hi : Ink::rem_fg_hi)];
+}
+
+// Reads like a Color where a Color is expected (with_fg, with_bg, a
+// default argument), computed from the theme live at that moment.
+struct DiffInk {
+    Ink which;
+    [[nodiscard]] operator Color() const noexcept { return derive(which); }
+    [[nodiscard]] Color get() const noexcept { return derive(which); }
+    // The unmeasurable-theme value, for tests that check native output.
+    [[nodiscard]] constexpr Color fallback() const noexcept {
+        return kFallback[static_cast<std::size_t>(which)];
+    }
+};
+
+}  // namespace detail
+
+inline constexpr detail::DiffInk add_bg    {detail::Ink::add_bg};
+inline constexpr detail::DiffInk add_rail  {detail::Ink::add_rail};
+inline constexpr detail::DiffInk add_fg    {detail::Ink::add_fg};
+inline constexpr detail::DiffInk add_fg_hi {detail::Ink::add_fg_hi};
+
+inline constexpr detail::DiffInk rem_bg    {detail::Ink::rem_bg};
+inline constexpr detail::DiffInk rem_rail  {detail::Ink::rem_rail};
+inline constexpr detail::DiffInk rem_fg    {detail::Ink::rem_fg};
+inline constexpr detail::DiffInk rem_fg_hi {detail::Ink::rem_fg_hi};
+
+inline constexpr detail::DiffInk hunk_bg   {detail::Ink::hunk_bg};
+inline constexpr detail::DiffInk hunk_fg   {detail::Ink::hunk_fg};
+// A search hit on either band: brighter than both *_fg_hi.
+inline constexpr detail::DiffInk hit_fg    {detail::Ink::hit_fg};
 }  // namespace diff_palette
 
 }  // namespace maya

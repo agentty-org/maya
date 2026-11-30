@@ -331,7 +331,7 @@ private:
         const std::string gut = num(dl.old_no) + " " + num(dl.new_no) + " ";
         const bool on_band = bands_on() && (add || del);
         const Color rail    = add ? diff_palette::add_rail  : diff_palette::rem_rail;
-        const Color rail_fg = add ? diff_palette::add_fg_hi : diff_palette::rem_fg_hi;
+        const Color rail_fg = diff_palette::detail::rail_ink(add);
         runs.push_back({content.size(), gut.size(),
                         on_band ? Style{}.with_fg(rail_fg).with_bg(rail).with_bold()
                                 : Style{}.with_fg(cfg_.muted).with_dim()});
