@@ -127,7 +127,7 @@ TEST_CASE("RunTranscript: plain words only off a colour tty") {
         CHECK_FALSE(has_escape(s));
     CHECK(t.header("npm test").find("$ npm test\n") != std::string::npos);
     CHECK(t.footer(RunTranscript::Outcome::Failed, 2, 7)
-          == "\n\xe2\x95\xb0\xe2\x94\x80 \xe2\x9c\x97 failed  exit 2  \xc2\xb7  7s\n");
+          == "\n\xe2\x94\x94\xe2\x94\x80 \xe2\x9c\x97 failed  exit 2  \xc2\xb7  7s\n");
 }
 
 TEST_CASE("RunTranscript: the pinned row and its teardown") {
@@ -141,8 +141,8 @@ TEST_CASE("RunTranscript: the pinned row and its teardown") {
     CHECK(beat.ends_with("\x1b[u"));
     CHECK(t.end_status() == "\x1b[r\x1b[30;1H\x1b[2K\x1b[29;1H\x1b]2;\x07");
 
-    // The header rule: "╭─ running ─ Ctrl-C to stop " then 50 more ─.
-    std::string rule = "\x1b[2m\xe2\x95\xad\xe2\x94\x80 running \xe2\x94\x80 Ctrl-C to stop ";
+    // The header rule: "┌─ running ─ Ctrl-C to stop " then 50 more ─.
+    std::string rule = "\x1b[2m\xe2\x94\x8c\xe2\x94\x80 running \xe2\x94\x80 Ctrl-C to stop ";
     for (int i = 0; i < 50; ++i) rule += "\xe2\x94\x80";
     CHECK(t.header("ls") == rule + "\x1b[0m\n\x1b[36m$ \x1b[0m\x1b[1mls\x1b[0m\n");
 

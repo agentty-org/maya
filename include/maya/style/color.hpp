@@ -137,6 +137,14 @@ enum class ThemeSlot : uint8_t {
     Surface, Background, Border,
     DiffAdded, DiffRemoved, DiffChanged,
     Highlight, Selection, Cursor, Link, Placeholder, Shadow, Overlay,
+    // ── Derived roles (theme::complete_theme fills them from the above) ──
+    // Ink that reads on the diff bands, and the solid add/remove accents.
+    DiffAddedText, DiffRemovedText, DiffChangedText, DiffAddedStrong, DiffRemovedStrong,
+    // Syntax highlighting.
+    SynKeyword, SynString, SynNumber, SynComment, SynFunction, SynType,
+    SynConstant, SynOperator, SynPunctuation,
+    // A raised surface (cards, wells) and the ink that reads on it.
+    Raised, Sunken,
 };
 
 // ── The resolution index ────────────────────────────────────────────────────

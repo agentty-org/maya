@@ -72,34 +72,32 @@ struct LangFeatures {
 // copy off values that only change when the theme does — the tokeniser calls
 // these per token, so they must not allocate or lock, and they don't.
 //
-// The MAPPING is semantic, not literal, and spreads code across the
-// theme's own palette the way editors do: keyword = accent (magenta),
-// function = primary (blue), type = info (cyan), string = success (green),
-// number/constant = warning (yellow), operator = error (red), comment and
-// punctuation = muted. Every one is a slot, so code takes each scheme's own
-// hues -- Dracula's purple keywords, Gruvbox's orange-yellow numbers -- and
-// under `native` the terminal's own ANSI colours.
+// Syntax roles are first-class theme slots (SynKeyword ... SynPunctuation),
+// derived and contrast-checked per scheme by theme::complete_theme, so code
+// takes each scheme's own palette and always reads, and under `native` the
+// terminal's own ANSI colours.
 namespace syntax {
-    inline Style kw()       { return Style{}.with_fg(colors::image_fg()); }
-    inline Style ctrl()     { return Style{}.with_fg(colors::image_fg()).with_bold(); }
-    inline Style type()     { return Style{}.with_fg(colors::heading2()); }
-    inline Style fn()       { return Style{}.with_fg(colors::heading3()); }
-    inline Style str()      { return Style{}.with_fg(colors::checkbox_fg()); }
-    inline Style num()      { return Style{}.with_fg(colors::quote_bar()); }
-    inline Style comment()  { return Style{}.with_fg(colors::code_lang()).with_italic(); }
-    inline Style constant() { return Style{}.with_fg(colors::quote_bar()); }
-    inline Style preproc()  { return Style{}.with_fg(colors::alert_warning()); }
-    inline Style attr()     { return Style{}.with_fg(colors::alert_warning()); }
-    inline Style op()       { return Style{}.with_fg(colors::alert_caution()); }
-    inline Style punct()    { return Style{}.with_fg(colors::code_lang()); }
-    inline Style plain()    { return Style{}.with_fg(colors::text()); }
-    inline Style shellvar() { return Style{}.with_fg(colors::mention_fg()); }
-    inline Style gutter()   { return Style{}.with_fg(colors::code_lang()).with_dim(); }
+    inline Style slot(ThemeSlot s) { return Style{}.with_fg(Color::slot(s)); }
+    inline Style kw()       { return slot(ThemeSlot::SynKeyword); }
+    inline Style ctrl()     { return slot(ThemeSlot::SynKeyword).with_bold(); }
+    inline Style type()     { return slot(ThemeSlot::SynType); }
+    inline Style fn()       { return slot(ThemeSlot::SynFunction); }
+    inline Style str()      { return slot(ThemeSlot::SynString); }
+    inline Style num()      { return slot(ThemeSlot::SynNumber); }
+    inline Style comment()  { return slot(ThemeSlot::SynComment).with_italic(); }
+    inline Style constant() { return slot(ThemeSlot::SynConstant); }
+    inline Style preproc()  { return slot(ThemeSlot::SynKeyword); }
+    inline Style attr()     { return slot(ThemeSlot::SynConstant); }
+    inline Style op()       { return slot(ThemeSlot::SynOperator); }
+    inline Style punct()    { return slot(ThemeSlot::SynPunctuation); }
+    inline Style plain()    { return slot(ThemeSlot::Text); }
+    inline Style shellvar() { return slot(ThemeSlot::SynType); }
+    inline Style gutter()   { return slot(ThemeSlot::SynComment).with_dim(); }
 
-    inline Style diff_add()  { return Style{}.with_fg(colors::checkbox_fg()); }
-    inline Style diff_del()  { return Style{}.with_fg(colors::alert_caution()); }
-    inline Style diff_hunk() { return Style{}.with_fg(colors::code_fg()); }
-    inline Style diff_meta() { return Style{}.with_fg(colors::code_lang()).with_bold(); }
+    inline Style diff_add()  { return slot(ThemeSlot::DiffAddedStrong); }
+    inline Style diff_del()  { return slot(ThemeSlot::DiffRemovedStrong); }
+    inline Style diff_hunk() { return slot(ThemeSlot::DiffChangedText); }
+    inline Style diff_meta() { return slot(ThemeSlot::SynComment).with_bold(); }
 }
 
 } // namespace maya

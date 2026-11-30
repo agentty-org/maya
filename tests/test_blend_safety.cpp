@@ -117,7 +117,8 @@ TEST_CASE("blend safety: lerp never fabricates channels") {
     const LitColor mid = anim::lerp(LitColor::rgb(0, 0, 0),
                                     LitColor::rgb(100, 200, 40), 0.5);
     CHECK(mid.kind() == ColorKind::Rgb);
-    CHECK(mid.r() == 50 && mid.g() == 100 && mid.b() == 20,
+    // An OKLab blend: strictly between the ends, never a snap to either.
+    CHECK(mid.r() > 0 && mid.r() < 100 && mid.g() > 0 && mid.g() < 200 && mid.b() < 40,
           "real blends must still blend, got rgb(%d,%d,%d)",
           mid.r(), mid.g(), mid.b());
 }

@@ -166,30 +166,13 @@ enum class Tier { Flagship, Mid, Cheap, Weak };
     const auto tx = th.resolve(text);
     const auto bg = th.resolve(slot(ThemeSlot::Background));
     const auto ac = th.resolve(brand);
-    if (!tx.has_channels() || !bg.has_channels() || !ac.has_channels()) return secondary;
-    auto lum = [](int r, int g, int b) {
-        auto f = [](int v) {
-            const double s = v / 255.0;
-            return s <= 0.03928 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4);
-        };
-        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-    };
-    const double lb = lum(bg.r(), bg.g(), bg.b());
-    auto mix = [&](double t) {
-        auto ch = [&](int a, int b, int c) {
-            const double v = a + (b - a) * t;                        // toward bg
-            return static_cast<uint8_t>(v + (c - v) * 0.12 + 0.5);  // tint
-        };
-        return Color::rgb(ch(tx.r(), bg.r(), ac.r()), ch(tx.g(), bg.g(), ac.g()),
-                          ch(tx.b(), bg.b(), ac.b()));
-    };
-    for (double t = 0.40; t >= 0.0; t -= 0.05) {
-        const auto c = th.resolve(mix(t));
-        const double lc = lum(c.r(), c.g(), c.b());
-        const double cr = lc > lb ? (lc + 0.05) / (lb + 0.05) : (lb + 0.05) / (lc + 0.05);
-        if (cr >= 4.5 || t <= 0.0) return mix(t);
-    }
-    return secondary;
+    if (tx.kind() != ColorKind::Rgb || bg.kind() != ColorKind::Rgb || ac.kind() != ColorKind::Rgb)
+        return secondary;
+    // 40% toward the canvas with a 12% brand tint, in OKLab, then lifted
+    // back only as far as 4.5:1 needs.
+    const LitColor quiet = oklab::mix(oklab::mix(tx, bg, 0.40), ac, 0.12);
+    const LitColor c = oklab::ensure_contrast(quiet, {bg}, 4.5);
+    return Color::rgb(c.r(), c.g(), c.b());
 }
 
 } // namespace ink

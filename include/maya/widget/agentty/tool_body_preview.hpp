@@ -1641,10 +1641,19 @@ private:
             {"glsl", 0x5686A5},{"frag", 0x5686A5},{"vert", 0x5686A5},{"sql", 0xE38C00},
         };
         for (const auto& e : table)
-            if (ext == e.ext)
-                return Color::rgb(static_cast<uint8_t>(e.rgb >> 16),
-                                  static_cast<uint8_t>(e.rgb >> 8),
-                                  static_cast<uint8_t>(e.rgb));
+            if (ext == e.ext) {
+                // A brand colour, but it sits on the theme's canvas: keep
+                // its hue, lift its lightness until it reads (C's #555555
+                // vanishes on a dark theme, JS's yellow on a light one).
+                const LitColor brand = LitColor::rgb(static_cast<uint8_t>(e.rgb >> 16),
+                                                     static_cast<uint8_t>(e.rgb >> 8),
+                                                     static_cast<uint8_t>(e.rgb));
+                const LitColor bg = theme::measure(
+                    theme::live().resolve(Color::slot(ThemeSlot::Background)), true);
+                const LitColor c = oklab::ensure_contrast(brand, {bg}, 3.0);
+                if (!c.has_channels()) return std::nullopt;
+                return Color::rgb(c.r(), c.g(), c.b());
+            }
         return std::nullopt;
     }
 

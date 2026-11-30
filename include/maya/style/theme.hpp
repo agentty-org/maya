@@ -62,6 +62,7 @@
 #endif
 
 #include "color.hpp"
+#include "oklab.hpp"
 #include "style.hpp"   // Style + live_color_resolver(), installed at the bottom
 
 namespace maya {
@@ -125,7 +126,33 @@ namespace maya {
     X(link,         Link)                                                     \
     X(placeholder,  Placeholder)                                              \
     X(shadow,       Shadow)                                                   \
-    X(overlay,      Overlay)
+    X(overlay,      Overlay)                                                  \
+    /* --- Derived (theme::complete_theme) --- */                             \
+    X(diff_added_text,    DiffAddedText)                                      \
+    X(diff_removed_text,  DiffRemovedText)                                    \
+    X(diff_changed_text,  DiffChangedText)                                    \
+    X(diff_added_strong,  DiffAddedStrong)                                    \
+    X(diff_removed_strong, DiffRemovedStrong)                                 \
+    X(syn_keyword,     SynKeyword)                                            \
+    X(syn_string,      SynString)                                             \
+    X(syn_number,      SynNumber)                                             \
+    X(syn_comment,     SynComment)                                            \
+    X(syn_function,    SynFunction)                                           \
+    X(syn_type,        SynType)                                               \
+    X(syn_constant,    SynConstant)                                           \
+    X(syn_operator,    SynOperator)                                           \
+    X(syn_punctuation, SynPunctuation)                                        \
+    X(raised,          Raised)                                                \
+    X(sunken,          Sunken)
+
+// The slots a scheme AUTHORS (the 23 above the derived block). The rest
+// are filled by theme::complete_theme from these, so the 615 generated
+// schemes and any hand-written Theme only state what they know.
+#define MAYA_THEME_AUTHORED_SLOTS(X)                                          \
+    X(primary) X(secondary) X(accent) X(success) X(error) X(warning) X(info) \
+    X(text) X(inverse_text) X(muted) X(surface) X(background) X(border)       \
+    X(diff_added) X(diff_removed) X(diff_changed) X(highlight) X(selection)   \
+    X(cursor) X(link) X(placeholder) X(shadow) X(overlay)
 
 // The slot count, from the list rather than a hand-kept number.
 inline constexpr std::size_t kThemeSlotCount = [] {
@@ -136,7 +163,7 @@ inline constexpr std::size_t kThemeSlotCount = [] {
     return n;
 }();
 
-static_assert(kThemeSlotCount == static_cast<std::size_t>(ThemeSlot::Overlay) + 1,
+static_assert(kThemeSlotCount == static_cast<std::size_t>(ThemeSlot::Sunken) + 1,
               "MAYA_THEME_SLOTS and the ThemeSlot enum disagree: color.hpp "
               "declares the enum, this list must name every enumerator.");
 
@@ -187,15 +214,26 @@ struct Theme {
     // is a state no deliberate choice can produce, unlike the white a
     // default-constructed Color used to be.
 
-    /// The first slot nobody stated, or nullopt when the theme is total.
+    /// The first AUTHORED slot nobody stated, or nullopt when the theme is
+    /// total. The derived block (diff ink, syntax, raised/sunken) is filled
+    /// by theme::complete_theme at publish, so a scheme leaves it unstated.
     /// Returns the SLOT rather than a bool so a failing static_assert can be
     /// chased with slot_field_name(*t.first_unset()).
     [[nodiscard]] constexpr std::optional<ThemeSlot> first_unset() const noexcept {
 #define X(f, E) if (!f.is_set()) return ThemeSlot::E;
-        MAYA_THEME_SLOTS(X)
+        X(primary, Primary) X(secondary, Secondary) X(accent, Accent)
+        X(success, Success) X(error, Error) X(warning, Warning) X(info, Info)
+        X(text, Text) X(inverse_text, InverseText) X(muted, Muted)
+        X(surface, Surface) X(background, Background) X(border, Border)
+        X(diff_added, DiffAdded) X(diff_removed, DiffRemoved) X(diff_changed, DiffChanged)
+        X(highlight, Highlight) X(selection, Selection) X(cursor, Cursor) X(link, Link)
+        X(placeholder, Placeholder) X(shadow, Shadow) X(overlay, Overlay)
 #undef X
         return std::nullopt;
     }
+
+    /// Has complete_theme filled the derived block?
+    [[nodiscard]] constexpr bool derived() const noexcept { return sunken.is_set(); }
 
     /// Did this theme state every slot?
     [[nodiscard]] constexpr bool complete() const noexcept {
@@ -212,11 +250,31 @@ struct Theme {
     [[nodiscard]] constexpr LitColor resolve(Color c) const noexcept {
         if (auto lit = LitColor::try_literal(c)) return *lit;
         switch (c.theme_slot()) {
-#define X(f, E) case ThemeSlot::E: return f;
+#define X(f, E) case ThemeSlot::E: return f.is_set() ? f : fallback_for(ThemeSlot::E);
             MAYA_THEME_SLOTS(X)
 #undef X
         }
         return text;
+    }
+
+    /// What a derived slot means on a theme nobody completed (a Theme built
+    /// by hand and resolved directly, a unit test): its nearest authored
+    /// role, so the answer is never Unset.
+    [[nodiscard]] constexpr LitColor fallback_for(ThemeSlot s) const noexcept {
+        switch (s) {
+            case ThemeSlot::DiffAddedText:   case ThemeSlot::DiffRemovedText:
+            case ThemeSlot::DiffChangedText: return text;
+            case ThemeSlot::DiffAddedStrong: case ThemeSlot::SynString:   return success;
+            case ThemeSlot::DiffRemovedStrong: case ThemeSlot::SynOperator: return error;
+            case ThemeSlot::SynKeyword:     return accent;
+            case ThemeSlot::SynNumber:      case ThemeSlot::SynConstant: return warning;
+            case ThemeSlot::SynComment:     case ThemeSlot::SynPunctuation: return muted;
+            case ThemeSlot::SynFunction:    return primary;
+            case ThemeSlot::SynType:        return info;
+            case ThemeSlot::Raised:         return surface;
+            case ThemeSlot::Sunken:         return background;
+            default:                        return text;
+        }
     }
 };
 
@@ -670,18 +728,169 @@ namespace detail {
 }
 }  // namespace detail
 
+[[nodiscard]] inline Theme complete_theme(const Theme& in, double ink, double quiet) noexcept;
+
 [[nodiscard]] inline Theme with_contrast_floor(const Theme& t,
                                                double ink   = 4.5,
                                                double quiet = 3.5) noexcept {
-    Theme out = t;
+    return complete_theme(t, ink, quiet);
+}
+
+// ============================================================================
+// complete_theme — every colour a UI draws, derived once, from the scheme
+// ============================================================================
+//
+// A scheme states 23 colours: a palette (the terminal's 16) mapped to roles.
+// Everything else the UI paints — the diff bands and the ink on them, syntax
+// highlighting, raised cards and sunken wells — is DERIVED here, at publish
+// time, once per theme. Widgets name a slot and never mix colours at paint.
+// That is the design rule: one derivation, one place, checked.
+//
+// How it is derived, and why each choice:
+//
+//  * In OKLab (oklab.hpp), not sRGB/HSL. A mix stays on hue and moves
+//    evenly; a lightness change looks the same weight for every hue.
+//
+//  * Contrast is GUARANTEED, not hoped for: each ink is lifted (same hue,
+//    OKLCH lightness only) until it reaches its WCAG target against EVERY
+//    surface it is drawn on — not just the canvas:
+//
+//        text, link, status hues     4.5:1 on background, surface, raised
+//        muted / placeholder         3.0:1 on the same
+//        diff ink                    4.5:1 on its band
+//        syntax roles                4.5:1 on background and raised
+//                                    (comments 3.0:1: quiet on purpose)
+//
+//  * Diffs keep their meaning (green added, red removed) in the theme's own
+//    green and red: the band is the scheme's success / error washed onto
+//    its background, the strong accent is the hue itself, the ink is the
+//    theme text tinted toward the hue and lifted until it reads on the band.
+//
+//  * Syntax uses the whole palette like an editor theme: keyword accent,
+//    function primary, type info, string success, number warning, operator
+//    error, comment muted. If two roles land on the same colour (a scheme
+//    with fewer distinct hues), the second is nudged in lightness so they
+//    stay distinguishable.
+//
+// Native (no RGB anywhere) passes through untouched except for the derived
+// block, which takes palette names: the terminal owns those colours.
+//
+// Idempotent: completing a completed theme changes nothing, so a host may
+// publish the same scheme every frame and the no-op guard still holds.
+[[nodiscard]] inline Theme complete_theme(const Theme& in, double ink, double quiet) noexcept {
+    Theme t = in;
     const LitColor bg = t.background;
-    if (!bg.has_channels()) return out;
-    for (LitColor* c : {&out.primary, &out.secondary, &out.accent, &out.success,
-                        &out.warning, &out.error, &out.info, &out.link, &out.text})
-        *c = detail::lift_to(*c, bg, ink);
-    for (LitColor* c : {&out.muted, &out.placeholder})
-        *c = detail::lift_to(*c, bg, quiet);
-    return out;
+    const bool rgb = bg.has_channels() && t.text.has_channels();
+
+    if (!rgb) {
+        // The terminal's own palette: name, never compute.
+        auto keep = [](LitColor& slot, LitColor v) { if (!slot.is_set()) slot = v; };
+        keep(t.diff_added_text, t.text);     keep(t.diff_removed_text, t.text);
+        keep(t.diff_changed_text, t.text);
+        keep(t.diff_added_strong, t.success); keep(t.diff_removed_strong, t.error);
+        keep(t.syn_keyword, t.accent);  keep(t.syn_string, t.success);
+        keep(t.syn_number, t.warning);  keep(t.syn_comment, t.muted);
+        keep(t.syn_function, t.primary); keep(t.syn_type, t.info);
+        keep(t.syn_constant, t.warning); keep(t.syn_operator, t.error);
+        keep(t.syn_punctuation, t.muted);
+        keep(t.raised, t.surface);      keep(t.sunken, t.background);
+        return t;
+    }
+    if (in.derived()) return in;   // already complete: idempotent
+
+    namespace ok = ::maya::oklab;
+    const bool light = ok::lightness(bg) > 0.6;
+    // Surfaces: a step off the canvas each way, in perceptual lightness.
+    const LitColor surface = t.surface.has_channels() ? LitColor{t.surface} : ok::mix(bg, t.text, 0.06);
+    t.raised = ok::mix(bg, t.text, light ? 0.05 : 0.08);
+    t.sunken = ok::mix(bg, LitColor::rgb(0, 0, 0), light ? 0.04 : 0.25);
+    const auto surfaces = {bg, surface, LitColor{t.raised}};
+
+    // Chrome ink: readable on every surface it sits on.
+    for (LitColor* c : {&t.text, &t.primary, &t.secondary, &t.accent, &t.success,
+                        &t.warning, &t.error, &t.info, &t.link})
+        *c = ok::ensure_contrast(*c, surfaces, ink);
+    // Muted is quiet BY ROLE: it must sit between the text and the canvas.
+    // Some schemes map bright-black to something louder than their text
+    // (Atom One Light's is pure black under #2a2c33 text); there, hints and
+    // comments would shout. Take the point 45% of the way to the canvas.
+    for (LitColor* c : {&t.muted, &t.placeholder})
+        if (ok::contrast(*c, bg) >= ok::contrast(t.text, bg) * 0.85)
+            *c = ok::mix(t.text, bg, 0.45);
+    for (LitColor* c : {&t.muted, &t.placeholder})
+        *c = ok::ensure_contrast(*c, surfaces, quiet);
+
+    // Diffs: the scheme's own green/red, on its own canvas.
+    const double wash = light ? 0.16 : 0.22;
+    auto band = [&](LitColor authored, LitColor hue) {
+        // Respect a band the scheme stated, unless it reads as no band at all.
+        if (authored.has_channels() && ok::contrast(authored, bg) >= 1.08
+            && ok::contrast(authored, bg) <= 2.2)
+            return authored;
+        return ok::mix(bg, hue, wash);
+    };
+    t.diff_added   = band(in.diff_added, t.success);
+    t.diff_removed = band(in.diff_removed, t.error);
+    t.diff_changed = band(in.diff_changed, t.info);
+    t.diff_added_text   = ok::ensure_contrast(ok::mix(t.text, t.success, 0.20), {t.diff_added}, ink);
+    t.diff_removed_text = ok::ensure_contrast(ok::mix(t.text, t.error, 0.20), {t.diff_removed}, ink);
+    t.diff_changed_text = ok::ensure_contrast(ok::mix(t.text, t.info, 0.20), {t.diff_changed}, ink);
+    // Strong accents (the +/- rail, emphasised words): the hue itself,
+    // readable on its band and on the canvas.
+    t.diff_added_strong   = ok::ensure_contrast(t.success, {t.diff_added, bg}, 3.0);
+    t.diff_removed_strong = ok::ensure_contrast(t.error,   {t.diff_removed, bg}, 3.0);
+
+    // Syntax: the palette, spread like an editor theme, each role readable
+    // and kept apart from the roles before it.
+    struct Role { LitColor* slot; LitColor from; double target; };
+    Role roles[] = {
+        {&t.syn_keyword,     t.accent,  ink},  {&t.syn_function, t.primary, ink},
+        {&t.syn_type,        t.info,    ink},  {&t.syn_string,   t.success, ink},
+        {&t.syn_number,      t.warning, ink},  {&t.syn_constant, t.warning, ink},
+        {&t.syn_operator,    t.error,   ink},  {&t.syn_comment,  t.muted,   quiet},
+        {&t.syn_punctuation, ok::mix(t.text, bg, 0.30), quiet},
+    };
+    const auto code_bgs = {bg, LitColor{t.raised}};
+    std::size_t placed = 0;
+    for (auto& r : roles) {
+        LitColor c = ok::ensure_contrast(r.from, code_bgs, r.target);
+        // Constant may share number's hue by design; everything else that
+        // collides with an earlier role is nudged so the two stay apart.
+        const bool may_share = r.slot == &t.syn_constant;
+        for (std::size_t j = 0; j < placed && !may_share; ++j) {
+            const ok::Lab a = ok::to_lab(c), b = ok::to_lab(*roles[j].slot);
+            const double de = std::hypot(a.L - b.L, a.a - b.a, a.b - b.b);
+            if (de < 0.04) {
+                const ok::LCh l = ok::to_lch(a);
+                c = ok::ensure_contrast(ok::at_lightness(l, l.L + (light ? -0.12 : 0.12)),
+                                        code_bgs, r.target);
+            }
+        }
+        *r.slot = c;
+        ++placed;
+    }
+    return t;
+}
+
+inline constexpr double kInkContrast = 4.5, kQuietContrast = 3.0;
+[[nodiscard]] inline Theme complete_theme(const Theme& in) noexcept {
+    return complete_theme(in, kInkContrast, kQuietContrast);
+}
+
+// complete_theme, memoised on the source theme's value. Hosts publish the
+// theme every frame (that is how `auto` follows a tmux detach); completing
+// is ~10k OKLab conversions, so the answer for the last source is kept.
+// Guarded by the intern mutex: publishing may come from any thread.
+[[nodiscard]] inline Theme completed(const Theme& in) {
+    static Theme last_in{}, last_out{};
+    static bool have = false;
+    const std::lock_guard lk{detail::intern_mu()};
+    if (!have || !(last_in == in)) {
+        last_in = in;
+        last_out = complete_theme(in);
+        have = true;
+    }
+    return last_out;
 }
 
 // ============================================================================
@@ -1085,11 +1294,12 @@ inline constexpr Color kFallback[] = {
     Color::hex(0x1E2555), Color::hex(0xCEDAFF), Color::hex(0xFFFFFF),
 };
 
-// The slot each role takes from a theme that states real colours.
+// The slot each role takes from a theme that states real colours. Every one
+// is filled and contrast-checked by theme::complete_theme.
 inline constexpr ThemeSlot kSlot[] = {
-    ThemeSlot::DiffAdded,   ThemeSlot::Success, ThemeSlot::Text, ThemeSlot::Success,
-    ThemeSlot::DiffRemoved, ThemeSlot::Error,   ThemeSlot::Text, ThemeSlot::Error,
-    ThemeSlot::DiffChanged, ThemeSlot::Info,    ThemeSlot::Text,
+    ThemeSlot::DiffAdded,   ThemeSlot::DiffAddedStrong,   ThemeSlot::DiffAddedText,   ThemeSlot::DiffAddedStrong,
+    ThemeSlot::DiffRemoved, ThemeSlot::DiffRemovedStrong, ThemeSlot::DiffRemovedText, ThemeSlot::DiffRemovedStrong,
+    ThemeSlot::DiffChanged, ThemeSlot::DiffChangedText,   ThemeSlot::Text,
 };
 
 // Does the live theme state real colours for the slots a diff uses?

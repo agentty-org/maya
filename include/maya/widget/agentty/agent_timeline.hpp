@@ -751,16 +751,11 @@ private:
         const auto fg = theme::measure(th.resolve(Color::slot(ThemeSlot::Text)));
         if (!bg.has_channels() || !fg.has_channels())
             return Color::default_color();
-        auto step = [](int a, int b, int pct) {
-            return a + (b - a) * pct / 100;
-        };
-        int r = step(bg.r(), fg.r(), 6), g = step(bg.g(), fg.g(), 6),
-            b = step(bg.b(), fg.b(), 6);
-        if (const auto hc = theme::measure(th.resolve(chip_hue(s, cat))); hc.has_channels()) {
-            r = step(r, hc.r(), 5); g = step(g, hc.g(), 5); b = step(b, hc.b(), 5);
-        }
-        return Color::rgb(static_cast<uint8_t>(r), static_cast<uint8_t>(g),
-                          static_cast<uint8_t>(b));
+        // The raised surface, faintly tinted with the row's hue (OKLab).
+        LitColor p = oklab::mix(bg, fg, 0.06);
+        if (const auto hc = theme::measure(th.resolve(chip_hue(s, cat))); hc.has_channels())
+            p = oklab::mix(p, hc, 0.06);
+        return Color::rgb(p.r(), p.g(), p.b());
     }
 
     // The hue a row is drawn in: its category, red when failed, yellow when
@@ -780,10 +775,8 @@ private:
         const auto hc = theme::measure(th.resolve(chip_hue(s, cat)));
         const auto bg = theme::measure(th.resolve(Color::slot(ThemeSlot::Background)), true);
         if (!hc.has_channels() || !bg.has_channels()) return std::nullopt;
-        auto mix = [](int a, int b) {
-            return static_cast<uint8_t>(a + (b - a) * 22 / 100);
-        };
-        return Color::rgb(mix(bg.r(), hc.r()), mix(bg.g(), hc.g()), mix(bg.b(), hc.b()));
+        const LitColor m = oklab::mix(bg, hc, 0.22);
+        return Color::rgb(m.r(), m.g(), m.b());
     }
 
     // The well under a filled call's header: the canvas tinted only 4%
@@ -795,8 +788,8 @@ private:
         const auto hc = theme::measure(th.resolve(chip_hue(s, cat)));
         const auto bg = theme::measure(th.resolve(Color::slot(ThemeSlot::Background)), true);
         if (!hc.has_channels() || !bg.has_channels()) return std::nullopt;
-        auto mix = [](int a, int b) { return static_cast<uint8_t>(a + (b - a) * 4 / 100); };
-        return Color::rgb(mix(bg.r(), hc.r()), mix(bg.g(), hc.g()), mix(bg.b(), hc.b()));
+        const LitColor m = oklab::mix(bg, hc, 0.04);
+        return Color::rgb(m.r(), m.g(), m.b());
     }
 
     // The tool name as a chip: bold ink on a solid fill of the row's hue.
@@ -805,10 +798,18 @@ private:
     // swap its own fg/bg with SGR 7 instead.
     static Style chip_style(AgentEventStatus s, Color cat) {
         const Color hue = chip_hue(s, cat);
-        if (theme::live().resolve(hue).has_channels())
-            return Style{}.with_bg(hue)
-                          .with_fg(Color::slot(ThemeSlot::InverseText))
-                          .with_bold();
+        const Theme& th = theme::live();
+        const LitColor h = th.resolve(hue);
+        if (h.has_channels()) {
+            // The ink that reads on the hue: the canvas colour or the text
+            // colour, whichever contrasts more, lifted to 4.5:1 if neither
+            // does (a mid-tone hue on some schemes).
+            const LitColor bg = theme::measure(th.resolve(Color::slot(ThemeSlot::Background)), true);
+            const LitColor tx = theme::measure(th.resolve(Color::slot(ThemeSlot::Text)));
+            LitColor ink = oklab::contrast(bg, h) >= oklab::contrast(tx, h) ? bg : tx;
+            ink = oklab::ensure_contrast(ink, {h}, 4.5);
+            return Style{}.with_bg(hue).with_fg(Color::rgb(ink.r(), ink.g(), ink.b())).with_bold();
+        }
         return Style{}.with_fg(hue).with_inverse().with_bold();
     }
 

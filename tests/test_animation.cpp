@@ -173,7 +173,8 @@ TEST_CASE("color lerp") {
     LitColor a = Color::rgb(0, 0, 0);
     LitColor b = Color::rgb(255, 255, 255);
     LitColor mid = anim::lerp(a, b, 0.5);
-    assert(mid.r() == 128 && mid.g() == 128 && mid.b() == 128);
+    // OKLab: perceptual middle grey, not sRGB 128 (which looks too dark).
+    assert(mid.r() == mid.g() && mid.g() == mid.b() && mid.r() > 90 && mid.r() < 110);
     assert(anim::lerp(a, b, 0.0).r() == 0);
     assert(anim::lerp(a, b, 1.0).r() == 255);
 

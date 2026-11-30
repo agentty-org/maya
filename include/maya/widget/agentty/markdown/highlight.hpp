@@ -104,26 +104,28 @@ struct HighlightTheme {
 // ── Built-in themes ─────────────────────────────────────────────────────────
 namespace themes {
 
-// Default 16-colour terminal theme — matches the existing markdown palette so
-// nothing regresses visually when a block routes through this path.
+// The theme's own syntax colours (ThemeSlot::Syn*, derived and contrast-
+// checked per scheme by theme::complete_theme). The default everywhere: a
+// code block follows the theme like the rest of the UI.
 inline constexpr HighlightTheme terminal = [] {
     HighlightTheme t{};
     using S = Style;
-    t.styles[capture_index(Capture::None)]        = S{}.with_fg(Color::slot(ThemeSlot::Text));
-    t.styles[capture_index(Capture::Keyword)]     = S{}.with_fg(Color::slot(ThemeSlot::Accent));
-    t.styles[capture_index(Capture::KeywordCtrl)] = S{}.with_fg(Color::slot(ThemeSlot::Accent)).with_bold();
-    t.styles[capture_index(Capture::Type)]        = S{}.with_fg(Color::slot(ThemeSlot::Info));
-    t.styles[capture_index(Capture::Function)]    = S{}.with_fg(Color::slot(ThemeSlot::Primary));
-    t.styles[capture_index(Capture::String)]      = S{}.with_fg(Color::slot(ThemeSlot::Success));
-    t.styles[capture_index(Capture::Number)]      = S{}.with_fg(Color::slot(ThemeSlot::Warning));
-    t.styles[capture_index(Capture::Comment)]     = S{}.with_fg(Color::slot(ThemeSlot::Muted)).with_italic();
-    t.styles[capture_index(Capture::Constant)]    = S{}.with_fg(Color::slot(ThemeSlot::Warning));
-    t.styles[capture_index(Capture::Operator)]    = S{}.with_fg(Color::slot(ThemeSlot::Error));
-    t.styles[capture_index(Capture::Punctuation)] = S{}.with_fg(Color::slot(ThemeSlot::Muted));
-    t.styles[capture_index(Capture::Preproc)]     = S{}.with_fg(Color::slot(ThemeSlot::Warning));
-    t.styles[capture_index(Capture::Attribute)]   = S{}.with_fg(Color::slot(ThemeSlot::Warning));
-    t.styles[capture_index(Capture::Variable)]    = S{}.with_fg(Color::slot(ThemeSlot::Link));
-    t.styles[capture_index(Capture::Property)]    = S{}.with_fg(Color::slot(ThemeSlot::Text));
+    auto sl = [](ThemeSlot s) { return S{}.with_fg(Color::slot(s)); };
+    t.styles[capture_index(Capture::None)]        = sl(ThemeSlot::Text);
+    t.styles[capture_index(Capture::Keyword)]     = sl(ThemeSlot::SynKeyword);
+    t.styles[capture_index(Capture::KeywordCtrl)] = sl(ThemeSlot::SynKeyword).with_bold();
+    t.styles[capture_index(Capture::Type)]        = sl(ThemeSlot::SynType);
+    t.styles[capture_index(Capture::Function)]    = sl(ThemeSlot::SynFunction);
+    t.styles[capture_index(Capture::String)]      = sl(ThemeSlot::SynString);
+    t.styles[capture_index(Capture::Number)]      = sl(ThemeSlot::SynNumber);
+    t.styles[capture_index(Capture::Comment)]     = sl(ThemeSlot::SynComment).with_italic();
+    t.styles[capture_index(Capture::Constant)]    = sl(ThemeSlot::SynConstant);
+    t.styles[capture_index(Capture::Operator)]    = sl(ThemeSlot::SynOperator);
+    t.styles[capture_index(Capture::Punctuation)] = sl(ThemeSlot::SynPunctuation);
+    t.styles[capture_index(Capture::Preproc)]     = sl(ThemeSlot::SynKeyword);
+    t.styles[capture_index(Capture::Attribute)]   = sl(ThemeSlot::SynConstant);
+    t.styles[capture_index(Capture::Variable)]    = sl(ThemeSlot::Text);
+    t.styles[capture_index(Capture::Property)]    = sl(ThemeSlot::Text);
     return t;
 }();
 

@@ -219,7 +219,7 @@ TEST_CASE("theme: slot metadata is generated from the one list") {
     // come from MAYA_THEME_SLOTS. If they could drift, adding a slot would
     // fail in three different ways; because they cannot, this just confirms
     // the generated view lines up with the enum.
-    static_assert(kThemeSlotCount == 23);
+    static_assert(kThemeSlotCount == 39);   // 23 authored + 16 derived
     CHECK(slot_field_name(ThemeSlot::Primary) == "primary");
     CHECK(slot_field_name(ThemeSlot::InverseText) == "inverse_text");
     CHECK(slot_field_name(ThemeSlot::Overlay) == "overlay");

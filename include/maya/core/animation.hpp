@@ -39,6 +39,7 @@
 #include <type_traits>
 
 #include "../style/color.hpp"
+#include "../style/oklab.hpp"
 
 namespace maya::anim {
 
@@ -198,6 +199,10 @@ template <typename T>
 [[nodiscard]] inline LitColor lerp(LitColor a, LitColor b, double t) noexcept {
     if (!a.has_channels() || !b.has_channels())
         return t < 0.5 ? a : b;
+    // In OKLab: a fade between two hues stays on hue and moves evenly,
+    // instead of dipping through grey or purple halfway as sRGB does.
+    if (a.kind() == ColorKind::Rgb && b.kind() == ColorKind::Rgb)
+        return oklab::mix(a, b, std::clamp(t, 0.0, 1.0));
     auto mix = [t](uint8_t x, uint8_t y) -> uint8_t {
         const double v = static_cast<double>(x) +
                          (static_cast<double>(y) - static_cast<double>(x)) * t;

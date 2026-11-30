@@ -62,17 +62,15 @@ namespace thinking_detail {
     return static_cast<double>(hash(x) >> 11) * (1.0 / 9007199254740992.0);
 }
 
-// a → b by t in measured RGB; the nearer end when either can't be measured.
+// a → b by t in OKLab; the nearer end when either can't be measured.
 [[nodiscard]] inline Color mix(Color a, Color b, double t) noexcept {
     t = std::clamp(t, 0.0, 1.0);
     const Theme& th = theme::live();
     const LitColor la = theme::measure(th.resolve(a));
     const LitColor lb = theme::measure(th.resolve(b));
-    if (!la.has_channels() || !lb.has_channels()) return t < 0.5 ? a : b;
-    auto m = [t](int x, int y) {
-        return static_cast<std::uint8_t>(std::lround(x + (y - x) * t));
-    };
-    return Color::rgb(m(la.r(), lb.r()), m(la.g(), lb.g()), m(la.b(), lb.b()));
+    if (la.kind() != ColorKind::Rgb || lb.kind() != ColorKind::Rgb) return t < 0.5 ? a : b;
+    const LitColor m = oklab::mix(la, lb, t);
+    return Color::rgb(m.r(), m.g(), m.b());
 }
 
 inline const Color kMuted = Color::slot(ThemeSlot::Muted);
