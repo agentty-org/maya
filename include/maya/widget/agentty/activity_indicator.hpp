@@ -67,6 +67,10 @@ public:
         std::size_t      stream_bytes = 0;
         float            stream_rate  = 0.f;
         std::string_view entropy_window;
+        // Names this thinking episode (the host passes when the model
+        // started working). The random style picks per seed, so one episode
+        // keeps one animation and the next one gets another.
+        std::uint64_t    seed = 0;
     };
 
     explicit ActivityIndicator(Config c) : cfg_(std::move(c)) {}
@@ -83,7 +87,7 @@ public:
             std::max<std::int64_t>(0, ::maya::anim_now_ms());
 
         // Any style but the tape (look/thinking.hpp) draws itself.
-        if (const auto& style = look::thinking(); style.draw) {
+        if (const auto& style = look::thinking_for(cfg_.seed); style.draw) {
             if (style.step_ms > 0)
                 anim::keep_animating_after(style.step_ms - (now_ms % style.step_ms));
             constexpr std::int64_t kWordMs = 3200;   // each word's turn

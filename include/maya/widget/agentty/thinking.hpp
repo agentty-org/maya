@@ -558,9 +558,11 @@ struct Thinking {
     std::string_view blurb;   // one line for the picker
     int step_ms;              // cadence of its next visible change; 0 = still
     Element (*draw)(const ThinkingFrame&);   // nullptr = the hex tape (ActivityIndicator)
+    bool pick_random = false; // not a style: picks one of the others per episode
 };
 
 inline constexpr Thinking kThinkings[] = {
+    {"random",     "a different animation each time the model thinks", 0, nullptr, true},
     {"tape",       "a live hex dump, the word cracked out of memory", 0, nullptr},
     {"shimmer",    "light sweeping along the word",              70, thinking_detail::shimmer},
     {"spinner",    "the braille spinner and the word",           80, thinking_detail::spinner},
@@ -584,7 +586,7 @@ inline constexpr Thinking kThinkings[] = {
 };
 inline constexpr std::size_t kThinkingCount = sizeof(kThinkings) / sizeof(kThinkings[0]);
 
-// Index by name; empty or unknown is the tape.
+// Index by name; empty or unknown is the first row, random (the default).
 [[nodiscard]] constexpr std::size_t thinking_index(std::string_view name) noexcept {
     for (std::size_t i = 0; i < kThinkingCount; ++i)
         if (kThinkings[i].name == name) return i;
@@ -606,6 +608,21 @@ inline std::atomic<std::uint8_t>& thinking_slot() noexcept {
 inline void set_thinking(std::string_view name) noexcept {
     detail::thinking_slot().store(static_cast<std::uint8_t>(thinking_index(name)),
                                   std::memory_order_relaxed);
+}
+
+// The style to draw for one thinking episode. `seed` names the episode (the
+// host passes when the model started working), so random picks once per
+// episode and holds it for every frame of that episode, then picks again
+// the next time. Random draws from every animated style: never itself, and
+// never `quiet`, which is the opt-out from motion rather than a look.
+[[nodiscard]] inline const Thinking& thinking_for(std::uint64_t seed) noexcept {
+    const Thinking& t = thinking();
+    if (!t.pick_random) return t;
+    std::size_t pool[kThinkingCount];
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < kThinkingCount; ++i)
+        if (!kThinkings[i].pick_random && kThinkings[i].name != "quiet") pool[n++] = i;
+    return kThinkings[pool[thinking_detail::hash(seed) % n]];
 }
 
 } // namespace maya::look
