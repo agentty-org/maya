@@ -30,13 +30,12 @@ enum class BorderStyle : uint8_t {
     Arrow,          ///< ↑→↓←       Arrow characters on each side.
     Dashed,         ///< ╭┄╮┆╯┄╰┆   Rounded corners + triple-dash edges.
     /// A FILLED card, not a frame: the box is painted in a surface colour
-    /// and its one-cell edge is drawn in half-blocks of that colour
-    /// ( ▄  ▐ ▌  ▀ ), so it reads as a solid panel with soft edges and no
-    /// lines. The corners stay blank: quadrant glyphs (▗▖▘▝) are cut at a
-    /// different pixel than the half blocks in some terminals (kitty splits
-    /// quadrants at width/2 but half blocks in eighths), which left a 1px
-    /// step at every corner; a blank corner only meets half blocks at cell
-    /// boundaries, so the edge is seamless and the corner reads rounded.
+    /// and its one-cell edge is drawn in blocks of that colour (▄ on top,
+    /// ▀ below, █ at the sides, corners carrying the top/bottom half
+    /// block), so it reads as a solid panel with square corners and no
+    /// lines. Only full and half blocks: quadrants (▗▖▘▝) are cut at a
+    /// different pixel than half blocks in some terminals (kitty), which
+    /// left a 1px step at every corner.
     /// Same geometry as any border. The painter picks the fill
     /// (paint_box.cpp: card_fill); where it can't be measured it falls
     /// back to Round.
@@ -144,10 +143,10 @@ struct BorderChars {
 
         case BorderStyle::Card:
             return {
-                " ", "\u2584", " ",            //   ▄    (blank corners)
-                "\u258C",                       // ▌
-                " ", "\u2580", " ",            //   ▀
-                "\u2590"                        // ▐
+                "\u2584", "\u2584", "\u2584",  // ▄ ▄ ▄  (square: corners carry the edge)
+                "\u2588",                       // █
+                "\u2580", "\u2580", "\u2580",  // ▀ ▀ ▀
+                "\u2588"                        // █
             };
 
         case BorderStyle::Bar:
@@ -210,8 +209,8 @@ struct BorderCodepoints {
             return {U'\u256D', U'\u2504', U'\u256E', U'\u2506',
                     U'\u256F', U'\u2504', U'\u2570', U'\u2506'};
         case BorderStyle::Card:
-            return {U' ', U'\u2584', U' ', U'\u258C',
-                    U' ', U'\u2580', U' ', U'\u2590'};
+            return {U'\u2584', U'\u2584', U'\u2584', U'\u2588',
+                    U'\u2580', U'\u2580', U'\u2580', U'\u2588'};
         case BorderStyle::Bar:
             return {U'\u259B', U'\u2580', U'\u259C', U'\u2590',
                     U'\u259F', U'\u2584', U'\u2599', U'\u258C'};
