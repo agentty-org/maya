@@ -221,6 +221,12 @@ public:
     ///   3. BACK OFF if the clamp left a separator at the front —
     ///      un-drop back to the previous non-separator boundary rather
     ///      than expose it.
+    ///   4. BACK OFF until the last dropped block IS a separator. Step 1
+    ///      only guarantees the blank last row where every boundary has
+    ///      a separator; the filled shape stacks a panel straight onto
+    ///      a panel, so a drop can end on a panel's edge. Backing off
+    ///      to the previous gap drops less this cycle; the next trim
+    ///      reaches further.
     ///
     /// Rows of the dropped blocks accrue as debt; harvest() mints the
     /// token. Returns the number of blocks actually dropped (may be
@@ -235,6 +241,8 @@ public:
         if (n > rec) n = rec;
         // 3. Boundary back-off: never leave a separator at the front.
         while (n > 0 && n < elements_.size() && meta_[n].separator) --n;
+        // 4. ...and end on a separator (the last dropped row is blank).
+        while (n > 0 && n < elements_.size() && !meta_[n - 1].separator) --n;
         if (n == 0) return 0;
         for (std::size_t k = 0; k < n; ++k) {
             debt_rows_      += meta_[k].recorded;

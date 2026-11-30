@@ -1290,17 +1290,12 @@ inline const bool kResolverInstalled = [] {
 //   hunk       DiffChanged band, Info ink
 //
 // Gruvbox diffs are gruvbox green, Dracula's are Dracula green, a light
-// theme gets pale bands with dark ink.
+// theme gets pale bands with dark ink. Under theme::native, the terminal's
+// own green and red (see native_inks below): no fixed colour of maya's is
+// ever painted.
 //
-// The literal values below are the fallback for a theme that states no RGB
-// (theme::native: plain ANSI names whose real values only the terminal
-// knows). There, a band from the ANSI green would be a solid green block
-// under the terminal's default text, so both sides of the pair are stated
-// instead. Contrast of the fallback (WCAG 2.1): add band 10.29:1, rail
-// 7.06:1; rem band 11.42:1, rail 8.92:1; hunk band 10.40:1.
-//
-// Only used when the terminal has 256+ colours (ToolBodyPreview::
-// diff_bands_ok); below that the bands are dropped for fg-only diff.
+// Bands only when the terminal has 256+ colours (ToolBodyPreview::
+// diff_bands_ok); below that a diff is green / red text.
 namespace diff_palette {
 namespace detail {
 
@@ -1308,12 +1303,6 @@ enum class Ink : std::uint8_t {
     add_bg, add_rail, add_fg, add_fg_hi,
     rem_bg, rem_rail, rem_fg, rem_fg_hi,
     hunk_bg, hunk_fg, hit_fg,
-};
-
-inline constexpr Color kFallback[] = {
-    Color::hex(0x0A3D1C), Color::hex(0x11602A), Color::hex(0xC8F5D4), Color::hex(0xE4FBEA),
-    Color::hex(0x4A0E16), Color::hex(0x7A1C24), Color::hex(0xFCD4DC), Color::hex(0xFFE8EC),
-    Color::hex(0x1E2555), Color::hex(0xCEDAFF), Color::hex(0xFFFFFF),
 };
 
 // The slot each role takes from a theme that states real colours. Every one
@@ -1334,16 +1323,83 @@ inline constexpr ThemeSlot kSlot[] = {
     return true;
 }
 
+// Under native (no RGB in the theme), the terminal's OWN colours:
+//
+//  * If the terminal reported its palette at startup (OSC 10/11/4, which
+//    most modern terminals answer), the bands are computed exactly like a
+//    scheme's, from its reported background, green, red and blue, in OKLab,
+//    with the ink lifted until it reads on the band.
+//  * If it did not, no band at all: added and removed lines are drawn in
+//    the palette's green and red (ANSI 32/31), whose real values only the
+//    terminal knows and which the user's palette already made readable.
+//
+// Either way no colour of ours is imposed on a native user.
+struct NativeInks { bool ok = false; Color c[11] = {}; };
+
+[[nodiscard]] inline NativeInks native_inks() noexcept {
+    const LitColor bg  = theme::measure(LitColor{Color::default_color()}, /*as_bg=*/true);
+    const LitColor fg  = theme::measure(LitColor{Color::default_color()});
+    const LitColor grn = theme::measure(LitColor{Color::green()});
+    const LitColor red = theme::measure(LitColor{Color::red()});
+    const LitColor blu = theme::measure(LitColor{Color::blue()});
+    NativeInks n;
+    for (const LitColor& c : {bg, fg, grn, red, blu})
+        if (c.kind() != ColorKind::Rgb) return n;
+    // Recompute only when the reported colours change.
+    static LitColor key[5]{};
+    static NativeInks cached;
+    const std::lock_guard lk{theme::detail::intern_mu()};
+    const LitColor now[5] = {bg, fg, grn, red, blu};
+    if (cached.ok && std::equal(std::begin(now), std::end(now), std::begin(key))) return cached;
+    std::copy(std::begin(now), std::end(now), std::begin(key));
+    namespace ok = ::maya::oklab;
+    const bool light = ok::lightness(bg) > 0.6;
+    const double wash = light ? 0.16 : 0.22;
+    auto rgb = [](LitColor l) { return Color::rgb(l.r(), l.g(), l.b()); };
+    auto side = [&](LitColor hue, int at) {
+        const LitColor band = ok::mix(bg, hue, wash);
+        n.c[at + 0] = rgb(band);
+        n.c[at + 1] = rgb(ok::ensure_contrast(hue, {band, bg}, 3.0));                // rail
+        n.c[at + 2] = rgb(ok::ensure_contrast(ok::mix(fg, hue, 0.20), {band}, 4.5)); // ink
+        n.c[at + 3] = rgb(ok::ensure_contrast(hue, {band, bg}, 3.0));                // strong
+    };
+    side(grn, 0);
+    side(red, 4);
+    const LitColor hb = ok::mix(bg, blu, wash);
+    n.c[8]  = rgb(hb);
+    n.c[9]  = rgb(ok::ensure_contrast(ok::mix(fg, blu, 0.20), {hb}, 4.5));
+    n.c[10] = rgb(fg);
+    n.ok = true;
+    cached = n;
+    return n;
+}
+
+// The palette's own names, for a terminal that reported nothing: bands
+// become the terminal background (no band), ink its green / red / blue.
+inline constexpr ThemeSlot kNativeSlot[] = {
+    ThemeSlot::Background, ThemeSlot::Success, ThemeSlot::Success, ThemeSlot::Success,
+    ThemeSlot::Background, ThemeSlot::Error,   ThemeSlot::Error,   ThemeSlot::Error,
+    ThemeSlot::Background, ThemeSlot::Info,    ThemeSlot::Text,
+};
+
 [[nodiscard]] inline Color derive(Ink which) noexcept {
     const auto i = static_cast<std::size_t>(which);
-    return theme_has_rgb() ? Color::slot(kSlot[i]) : kFallback[i];
+    if (theme_has_rgb()) return Color::slot(kSlot[i]);
+    if (const auto n = native_inks(); n.ok) return n.c[i];
+    return Color::slot(kNativeSlot[i]);
 }
 
 // The rail's numbers sit on a solid Success / Error gutter: they take the
-// background colour (InverseText) under a real theme.
+// background colour (InverseText) under a real theme. Under native with a
+// reported palette, the terminal's background; without one there is no
+// solid rail, so the numbers are the hue itself.
 [[nodiscard]] inline Color rail_ink(bool add) noexcept {
     if (theme_has_rgb()) return Color::slot(ThemeSlot::InverseText);
-    return kFallback[static_cast<std::size_t>(add ? Ink::add_fg_hi : Ink::rem_fg_hi)];
+    if (const auto n = native_inks(); n.ok) {
+        const LitColor bg = theme::measure(LitColor{Color::default_color()}, true);
+        return Color::rgb(bg.r(), bg.g(), bg.b());
+    }
+    return Color::slot(add ? ThemeSlot::Success : ThemeSlot::Error);
 }
 
 // Reads like a Color where a Color is expected (with_fg, with_bg, a
@@ -1352,10 +1408,6 @@ struct DiffInk {
     Ink which;
     [[nodiscard]] operator Color() const noexcept { return derive(which); }
     [[nodiscard]] Color get() const noexcept { return derive(which); }
-    // The unmeasurable-theme value, for tests that check native output.
-    [[nodiscard]] constexpr Color fallback() const noexcept {
-        return kFallback[static_cast<std::size_t>(which)];
-    }
 };
 
 }  // namespace detail

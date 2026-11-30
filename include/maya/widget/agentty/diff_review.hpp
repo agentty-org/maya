@@ -251,7 +251,12 @@ private:
         });
     }
     // Red/green row bands, like the edit cards. Off below 256 colours.
-    [[nodiscard]] static bool bands_on() noexcept { return terminal_color_level() >= 2; }
+    // Same rule as ToolBodyPreview::diff_bands_ok: a terminal that shows a
+    // subtle background, and colours to compute the band from.
+    [[nodiscard]] static bool bands_on() noexcept {
+        if (terminal_color_level() < 2) return false;
+        return diff_palette::detail::theme_has_rgb() || diff_palette::detail::native_inks().ok;
+    }
 
     [[nodiscard]] static const char* status_dot(Status s) {
         switch (s) {

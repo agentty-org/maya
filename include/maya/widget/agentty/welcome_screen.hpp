@@ -95,6 +95,18 @@ public:
         std::string              hint_intro = "type to begin";
         std::vector<Hint>        hints;
 
+        // One muted line above the hints, shown when there is a row to
+        // spare (it gives up a blank separator). Empty = none.
+        std::string              note;
+        // The part of `note` to emphasise (e.g. the key path); drawn in the
+        // accent colour, the rest muted. Must be a substring of `note`.
+        std::string              note_key;
+        // First run: say which theme is in force and where to change it.
+        // Set `theme_hint` and leave `note` empty; the widget words it.
+        // `theme_name` empty means native (the terminal's own colours).
+        bool                     theme_hint = false;
+        std::string              theme_name;
+
         Color                    accent_color = Color::slot(ThemeSlot::Accent);
         Color                    text_color   = Color::slot(ThemeSlot::Text);
 
@@ -209,6 +221,11 @@ private:
         const int sigil_h = pixel_sigil ? kSigilCh : 1;
         int spare = budget - (kEssential + sigil_h);
         if (spare < 0) spare = 0;
+        // The note costs one row; it takes it from the separators, and only
+        // when there is one to give, so it never pushes the frame past the
+        // budget.
+        const bool show_note = (!cfg_.note.empty() || cfg_.theme_hint) && spare >= 1;
+        if (show_note) --spare;
         if (spare > 6) spare = 6;   // 6 separators = the full layout
 
         Element sigil_el = pixel_sigil
@@ -275,6 +292,25 @@ private:
             rows.push_back(h(spacer(), starters_card, spacer()));
             rows.push_back(blank());
             rows.push_back(blank());
+        }
+        if (show_note) {
+            std::string note = cfg_.note, key = cfg_.note_key;
+            if (note.empty() && cfg_.theme_hint) {
+                key  = "^K \xe2\x86\x92 Settings \xe2\x86\x92 Appearance";
+                note = (cfg_.theme_name.empty() ? std::string{"Your terminal's colours"}
+                                                : cfg_.theme_name)
+                     + " \xc2\xb7 change the theme in " + key;
+            }
+            const auto at = key.empty() ? std::string::npos : note.find(key);
+            const Style quiet = Style{}.with_fg(muted).with_italic();
+            if (at == std::string::npos) {
+                rows.push_back(centered_text(note, quiet));
+            } else {
+                rows.push_back(centered(h(
+                    text(note.substr(0, at), quiet),
+                    text(key, Style{}.with_fg(cfg_.accent_color).with_bold()),
+                    text(note.substr(at + key.size()), quiet)).build()));
+            }
         }
         rows.push_back(hint);
         return (v(rows) | padding(0, 1) | grow(1.0f)).build();

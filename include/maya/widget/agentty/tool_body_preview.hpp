@@ -1353,13 +1353,10 @@ private:
     // classic fg-colored diff (green/red +/- text, blue @@ headers) —
     // exactly what `git diff` itself looks like on such terminals.
     //
-    // This is a TERMINAL question only. It briefly also asked the theme and
-    // turned the bands off under native — the wrong fix for a real bug. The
-    // bug was the INK: native's diff_added resolves to the same ANSI green
-    // as success, so the band painted green text on a green block. The band
-    // was never the problem, and dropping it threw away the whole visual
-    // language of a diff. Both sides of every band are now stated together
-    // in diff_palette, which is the only way to guarantee the pair.
+    // This is a TERMINAL question first. Under native it also asks whether
+    // the terminal reported its palette: the band is computed from it (the
+    // user's own green and red), and without it there is nothing honest to
+    // draw a band from.
 public:
     // Test hook: a test needs to tell "the colours are right" from "no band
     // ever drew", and those look identical from the outside.
@@ -1367,8 +1364,14 @@ public:
         return diff_bands_ok();
     }
 private:
+    // Bands need (a) a terminal that can show a subtle background, and (b)
+    // colours to compute the band from: a theme with real colours, or under
+    // native a palette the terminal reported. Without (b) there is nothing of
+    // the user's to wash, and a band of ours would impose a colour, so a diff
+    // is the classic green / red text instead.
     [[nodiscard]] static bool diff_bands_ok() noexcept {
-        return terminal_color_level() >= 2;
+        if (terminal_color_level() < 2) return false;
+        return diff_palette::detail::theme_has_rgb() || diff_palette::detail::native_inks().ok;
     }
 
     // Helper: build a styled-text row with NoWrap so AgentTimeline's per-
