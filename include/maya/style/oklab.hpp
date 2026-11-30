@@ -159,14 +159,15 @@ struct Lin { double r, g, b; };
     if (n == 0 || min_contrast(fg, bgs) >= target) return fg;
     mean /= n;
     const LCh base = to_lch(to_lab(fg));
+    // (Not `far` / `near`: <windef.h> defines both as macros.)
     auto search = [&](bool up) -> LitColor {
         const double end = up ? 1.0 : 0.0;
-        const LitColor far = at_lightness(base, end);
-        if (min_contrast(far, bgs) < target) return far;   // best on this side
-        double near = base.L, lim = end;
+        const LitColor extreme = at_lightness(base, end);
+        if (min_contrast(extreme, bgs) < target) return extreme;   // best on this side
+        double from = base.L, lim = end;
         for (int i = 0; i < 24; ++i) {
-            const double mid = (near + lim) / 2;
-            (min_contrast(at_lightness(base, mid), bgs) >= target ? lim : near) = mid;
+            const double mid = (from + lim) / 2;
+            (min_contrast(at_lightness(base, mid), bgs) >= target ? lim : from) = mid;
         }
         return at_lightness(base, lim);
     };
