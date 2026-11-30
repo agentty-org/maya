@@ -78,12 +78,18 @@ check(b"\x1b[?25h" in out, "the cursor is shown again")
 # skip: stay alive on the last good frame, keep taking keys
 alive, st, out = run([b"+", b"x", b"+", b"+"], {"MAYA_VIEW_FAULT_SKIP": "1"}, wait=1.2)
 check(alive, "under fault_policy::skip it keeps running")
-check(b"fault in view" in out, "jaal reports the fault, naming the view site")
 
 # and it still quits cleanly afterwards
 alive, st, out = run([b"+", b"x", b"q"], {"MAYA_VIEW_FAULT_SKIP": "1"}, wait=2.0)
 check(not alive and isinstance(st, int) and os.WIFEXITED(st) and os.WEXITSTATUS(st) == 0,
       "after a skipped view fault, q still quits with 0")
+# maya holds jaal's fault reports while the terminal is its own (a stderr
+# line mid-frame would corrupt the screen) and says them once it is handed
+# back, so the report shows up after the quit, after the alt screen is left.
+check(b"fault in view" in out, "jaal reports the fault, naming the view site")
+leave = out.rfind(b"\x1b[?1049l")
+check(leave != -1 and out.find(b"fault in view", leave) != -1,
+      "the report is said after the terminal is handed back")
 
 print(f"{os.path.basename(BIN)}: " + ("ok" if not fails else f"{len(fails)} FAILED"))
 sys.exit(1 if fails else 0)
