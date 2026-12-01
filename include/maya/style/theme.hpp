@@ -38,6 +38,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -605,6 +606,9 @@ struct TerminalColors {
     LitColor fg = LitColor::rgb(0, 0, 0), bg = LitColor::rgb(0, 0, 0);
     std::uint16_t have_palette = 0;           // bit i = palette[i] known
     LitColor palette[16]{};
+    // Bumped on every change, so a theme completed against an older answer
+    // (completed() memoises) is recomputed rather than served stale.
+    std::uint32_t generation = 0;
 };
 namespace detail {
 inline TerminalColors& terminal_colors_slot() noexcept {
@@ -616,13 +620,21 @@ inline TerminalColors& terminal_colors_slot() noexcept {
 // Set once at startup, from the device's probe, before the first frame.
 inline void set_terminal_colors(LitColor fg, LitColor bg) noexcept {
     auto& tc = detail::terminal_colors_slot();
-    tc.fg = fg; tc.bg = bg; tc.have_fgbg = true;
+    tc.fg = fg; tc.bg = bg; tc.have_fgbg = true; ++tc.generation;
 }
 inline void set_terminal_palette(int index, LitColor rgb) noexcept {
     if (index < 0 || index > 15) return;
     auto& tc = detail::terminal_colors_slot();
     tc.palette[index] = rgb;
     tc.have_palette = static_cast<std::uint16_t>(tc.have_palette | (1u << index));
+    ++tc.generation;
+}
+// Forget everything the terminal reported (tests; a host that re-probes).
+inline void clear_terminal_colors() noexcept {
+    auto& tc = detail::terminal_colors_slot();
+    const std::uint32_t g = tc.generation + 1;
+    tc = TerminalColors{};
+    tc.generation = g;
 }
 [[nodiscard]] inline const TerminalColors& terminal_colors() noexcept {
     return detail::terminal_colors_slot();
@@ -730,6 +742,74 @@ namespace detail {
 
 [[nodiscard]] inline Theme complete_theme(const Theme& in, double ink, double quiet) noexcept;
 
+// ── native, on a terminal that answered ─────────────────────────────────
+// Native names palette entries and trusts the user's palette to read on the
+// user's background. Usually it does; but plenty of hand-made and imported
+// palettes put bright-black (native's muted, placeholder and border) a
+// hair off the background -- Neon Dusk's #383150 on #141221 is 1.5:1 -- and
+// a few classic ones still ship #0000ee blue on black. Hints vanish, and
+// worse, every card tint backs off to nothing (theme::tinted refuses to
+// cost an ink contrast it never had), so filled panels disappear too.
+//
+// When the startup probe measured BOTH the background and the entry, an
+// entry under its floor is replaced by an RGB ink: the entry's own hue at
+// the nearest lightness that reads (oklab::ensure_contrast). Anything that
+// already reads keeps its palette NAME, so a terminal that recolours live
+// still recolours it; anything unmeasured stays named, because a guess is
+// worse than the terminal's answer. Text and background stay Default
+// (SGR 39/49): the user's own pair is never second-guessed.
+//
+// Floors are deliberately gentler than a scheme's, since this overrides
+// the user's palette rather than completing ours:
+//   hues (status, accent, link)      3.0:1  -- "large/bold UI text"
+//   muted / placeholder              `quiet`, measured on the canvas AND a
+//                                    tinted card, so panels can still tint
+//   border                           2.0:1  -- structure, meant to be quiet
+namespace detail {
+inline void adapt_to_terminal(Theme& t, double ink, double quiet) noexcept {
+    const TerminalColors& tc = terminal_colors();
+    if (!tc.have_fgbg || !tc.bg.has_channels()) return;
+    namespace ok = ::maya::oklab;
+    const LitColor bg = tc.bg;
+    const LitColor fg = tc.fg.has_channels() ? tc.fg : LitColor{};
+    const bool have_fg = fg.has_channels();
+    // A card on the fill shape is the canvas tinted ~11% toward an accent;
+    // a step toward the ink stands in for it (and for the raised surface).
+    const LitColor card = have_fg ? ok::mix(bg, fg, 0.12) : bg;
+
+    // The measured RGB of a named slot, or nothing when it isn't one.
+    auto measured = [&](const LitColor& c) -> std::optional<LitColor> {
+        if (c.kind() != ColorKind::Named || c.index() >= 16) return std::nullopt;
+        if (!(tc.have_palette & (1u << c.index()))) return std::nullopt;
+        return tc.palette[c.index()];
+    };
+    auto lift = [&](LitColor& slot, std::initializer_list<LitColor> on, double floor) {
+        const auto m = measured(slot);
+        if (!m || !m->has_channels() || ok::min_contrast(*m, on) >= floor) return;
+        slot = ok::ensure_contrast(*m, on, floor);
+    };
+
+    for (LitColor* c : {&t.primary, &t.secondary, &t.accent, &t.success, &t.error,
+                        &t.warning, &t.info, &t.link, &t.highlight})
+        lift(*c, {bg}, std::min(ink, 3.0));
+
+    // Muted is quiet BY ROLE. An entry that is too dim is lifted, but if the
+    // palette's bright-black is as loud as the text (some light schemes),
+    // lifting can't make it quiet -- take a point between ink and canvas.
+    for (LitColor* c : {&t.muted, &t.placeholder}) {
+        const auto m = measured(*c);
+        if (!m || !m->has_channels()) continue;
+        const double ink_c = have_fg ? ok::contrast(fg, bg) : 21.0;
+        if (ok::min_contrast(*m, {bg, card}) >= quiet && ok::contrast(*m, bg) < ink_c * 0.85)
+            continue;   // reads, and stays quieter than the text
+        LitColor from = *m;
+        if (have_fg && ok::contrast(*m, bg) >= ink_c * 0.85) from = ok::mix(fg, bg, 0.45);
+        *c = ok::ensure_contrast(from, {bg, card}, quiet);
+    }
+    lift(t.border, {bg}, 2.0);
+}
+}  // namespace detail
+
 [[nodiscard]] inline Theme with_contrast_floor(const Theme& t,
                                                double ink   = 4.5,
                                                double quiet = 3.5) noexcept {
@@ -783,7 +863,9 @@ namespace detail {
     const bool rgb = bg.has_channels() && t.text.has_channels();
 
     if (!rgb) {
-        // The terminal's own palette: name, never compute.
+        // The terminal's own palette: name, never compute -- unless the
+        // terminal told us its colours and a named ink doesn't read on them.
+        detail::adapt_to_terminal(t, ink, quiet);
         auto keep = [](LitColor& slot, LitColor v) { if (!slot.is_set()) slot = v; };
         keep(t.diff_added_text, t.text);     keep(t.diff_removed_text, t.text);
         keep(t.diff_changed_text, t.text);
@@ -902,13 +984,18 @@ inline constexpr double kInkContrast = 4.5, kQuietContrast = 3.0;
 // complete_theme, memoised on the source theme's value. Hosts publish the
 // theme every frame (that is how `auto` follows a tmux detach); completing
 // is ~10k OKLab conversions, so the answer for the last source is kept.
-// Guarded by the intern mutex: publishing may come from any thread.
+// Guarded by the intern mutex: publishing may come from any thread. Native
+// adapts to what the terminal reported, so the key includes that answer's
+// generation: a probe landing after the first frame re-completes.
 [[nodiscard]] inline Theme completed(const Theme& in) {
     static Theme last_in{}, last_out{};
+    static std::uint32_t last_gen = 0;
     static bool have = false;
     const std::lock_guard lk{detail::intern_mu()};
-    if (!have || !(last_in == in)) {
+    const std::uint32_t gen = terminal_colors().generation;
+    if (!have || !(last_in == in) || last_gen != gen) {
         last_in = in;
+        last_gen = gen;
         last_out = complete_theme(in);
         have = true;
     }
