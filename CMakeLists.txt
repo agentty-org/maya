@@ -289,20 +289,22 @@ set(MAYA_LIB_SOURCES
 # added first, and `maya` links jaal::target -- that header alone, no
 # runtime, no C++26. maya::app (further down) links the whole of jaal.
 option(MAYA_BUILD_APP "Build maya::app (needs C++26 and third_party/jaal)" ON)
-if(NOT EXISTS ${PROJECT_SOURCE_DIR}/third_party/jaal/include/jaal/meta/target.hpp)
-    message(FATAL_ERROR "maya: third_party/jaal is empty. Run: "
-                        "git submodule update --init third_party/jaal")
+if(NOT EXISTS ${MAYA_JAAL_DIR}/include/jaal/meta/target.hpp)
+    message(FATAL_ERROR "maya: ${MAYA_JAAL_DIR} is empty. Run: "
+                        "git submodule update --init third_party/jaal (or set MAYA_JAAL_DIR)")
 endif()
 if(MAYA_BUILD_APP)
-    set(JAAL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    add_subdirectory(third_party/jaal EXCLUDE_FROM_ALL)
+    if(NOT TARGET jaal::jaal)   # a project above may have added the shared jaal already
+        set(JAAL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+        add_subdirectory(${MAYA_JAAL_DIR} ${CMAKE_CURRENT_BINARY_DIR}/jaal EXCLUDE_FROM_ALL)
+    endif()
     set(_MAYA_TARGET_LIB jaal::target)
 else()
     # No jaal build without the app (its CMake floor is higher), but the same
     # one header, from the same path.
     add_library(maya_platform_facts INTERFACE)
     target_include_directories(maya_platform_facts INTERFACE
-        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/jaal/include>
+        $<BUILD_INTERFACE:${MAYA_JAAL_DIR}/include>
         $<INSTALL_INTERFACE:include>)
     set(_MAYA_TARGET_LIB maya_platform_facts)
 endif()
@@ -891,7 +893,7 @@ set_tests_properties(
         # Two roots because the allowlist keys on paths relative to the root
         # it scans. ROOT must be absolute: it is a file(GLOB_RECURSE) prefix,
         # so a relative path silently matches zero files.
-        set(_MAYA_BANLIST ${PROJECT_SOURCE_DIR}/third_party/jaal/tests/lint/banlist.cmake)
+        set(_MAYA_BANLIST ${MAYA_JAAL_DIR}/tests/lint/banlist.cmake)
         # agentty → maya → jaal: maya names nothing above it, and only
         # host/ + runtime.hpp touch jaal. tests/lint/layering.cmake.
         add_test(NAME layering
@@ -935,7 +937,7 @@ set_tests_properties(
             # and the next person to add a mutex to that file inherits a
             # pass nobody granted them. This fails the build on a dead or
             # stale entry, using the banlist's own matching rules.
-            set(_MAYA_PRUNE ${PROJECT_SOURCE_DIR}/third_party/jaal/tests/lint/prune_allowlist.cmake)
+            set(_MAYA_PRUNE ${MAYA_JAAL_DIR}/tests/lint/prune_allowlist.cmake)
             if(EXISTS ${_MAYA_PRUNE})
                 add_test(NAME allowlist_tight_src
                          COMMAND ${CMAKE_COMMAND}
@@ -1030,7 +1032,7 @@ set_tests_properties(
             if(MSVC)
                 set(_cf_std "/std:c++latest")
             endif()
-            set(_cf_inc "${PROJECT_SOURCE_DIR}/include;${PROJECT_SOURCE_DIR}/third_party/jaal/include")
+            set(_cf_inc "${PROJECT_SOURCE_DIR}/include;${MAYA_JAAL_DIR}/include")
             set(_cf_cases
                 "0|"
                 "1|use SpecialKey::Tab"
@@ -1086,6 +1088,8 @@ if(MAYA_BUILD_FUZZERS)
     add_subdirectory(fuzz)
 endif()
 
+option(MAYA_INSTALL "Install maya (off when a project above vendors it)" ${PROJECT_IS_TOP_LEVEL})
+if(MAYA_INSTALL)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
@@ -1122,3 +1126,4 @@ install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/maya-config-version.cmake
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/maya
 )
+endif()
