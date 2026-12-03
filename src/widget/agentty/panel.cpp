@@ -885,6 +885,15 @@ Panel::Body Panel::measure_body() const {
         if (on_row) b.cursor_span = std::max(1, h);
     }
     b.total = at;
+    // The headers directly above the cursor row belong to its view: scrolling
+    // up onto a section's first row otherwise stopped one line below its title.
+    if (b.selected > 0) {
+        int k = b.selected;
+        while (k > 0 && cfg_.items[static_cast<std::size_t>(k) - 1].is_header()) --k;
+        const int top = b.offsets[static_cast<std::size_t>(k)];
+        b.cursor_span += b.cursor_line - top;
+        b.cursor_line = top;
+    }
     return b;
 }
 
