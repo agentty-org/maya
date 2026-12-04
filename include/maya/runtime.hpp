@@ -95,6 +95,14 @@ concept RuntimeProgram = ::jaal::Program<P>;
 // What a host hook sees: fd readiness and delivered signals.
 using ::jaal::readiness;
 using ::jaal::sig;
+// A program on a host of its own (not maya's terminal: a server's sockets,
+// a multiplexer that writes the terminal itself). maya::run<P>() is the
+// terminal app's entry; this is the same kernel under any host.
+using ::jaal::durable;          // state a restarted program resumes from
+template <class P, class H, class... A>
+int run_on(H& host, A&&... args) {
+    return ::jaal::run<P>(host, std::forward<A>(args)...);
+}
 
 // ── Values that cross threads ───────────────────────────────────────────
 using ::jaal::Sendable;
