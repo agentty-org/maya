@@ -70,7 +70,10 @@ public:
 
     [[nodiscard]] auto disable_raw() -> Status {
         if (raw_) {
-            if (::tcsetattr(in_fd_, TCSAFLUSH, &original_) < 0)
+            // TCSANOW, not TCSAFLUSH: input typed as the app hands the
+            // terminal back is the user's (the shell's, or the next
+            // program's) -- flushing would silently eat their keys.
+            if (::tcsetattr(in_fd_, TCSANOW, &original_) < 0)
                 return err(Error::from_errno("tcsetattr: failed to restore terminal"));
             raw_ = false;
         }
@@ -157,7 +160,7 @@ public:
 
     PosixTerminal& operator=(PosixTerminal&& o) noexcept {
         if (this != &o) {
-            if (raw_) ::tcsetattr(in_fd_, TCSAFLUSH, &original_);
+            if (raw_) ::tcsetattr(in_fd_, TCSANOW, &original_);
             in_fd_    = std::exchange(o.in_fd_, -1);
             out_fd_   = std::exchange(o.out_fd_, -1);
             original_ = o.original_;
@@ -170,7 +173,7 @@ public:
     PosixTerminal& operator=(const PosixTerminal&) = delete;
 
     ~PosixTerminal() {
-        if (raw_) ::tcsetattr(in_fd_, TCSAFLUSH, &original_);
+        if (raw_) ::tcsetattr(in_fd_, TCSANOW, &original_);
     }
 };
 
