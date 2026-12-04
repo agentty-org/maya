@@ -1,0 +1,215 @@
+#pragma once
+// maya/terminal/shared_tty.hpp — a terminal maya SHARES with another
+// program's output (a multiplexer, a pager over a live stream, an inline
+// recorder): the bytes the app relays go straight through, untouched, and
+// maya keeps what only it can keep -- the tty's raw mode, its rescue on a
+// crash, raw input exactly as typed, the size, and a clean hand-back.
+//
+// The renderer-owned terminal (Screen) assumes maya draws every cell. Here
+// it doesn't: most of the screen is somebody else's, so input is not
+// parsed into keys (the app forwards bytes it didn't consume) and output
+// is not diffed (the app's relay IS the frame). maya::shared_host
+// (host/shared.hpp) runs a program on it.
+//
+// No jaal here: this is the device; the host is where maya meets jaal.
+
+#include "../platform/detect.hpp"
+
+#if !MAYA_PLATFORM_POSIX && !MAYA_PLATFORM_MACOS
+#error "maya::SharedTty is POSIX-only (a shared tty is a termios tty)"
+#endif
+
+#include <cerrno>
+#include <csignal>
+#include <cstddef>
+#include <cstring>
+#include <iterator>
+#include <string_view>
+
+#include <poll.h>
+#include <sys/ioctl.h>
+#include <termios.h>
+#include <unistd.h>
+
+namespace maya {
+
+namespace detail::shared_tty {
+// The crash rescue: what an app that dies abruptly owes the terminal, in a
+// form a signal handler may use (a saved termios, a fixed string, write(2)).
+inline int              g_in = -1, g_out = -1;
+inline termios          g_saved{};
+inline volatile sig_atomic_t g_armed = 0;
+inline constexpr int    kFatal[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT, SIGQUIT, SIGTRAP, SIGSYS};
+inline struct sigaction g_old[std::size(kFatal)]{};
+// Every mode an app on a shared tty may have turned on, back to the
+// terminal's own: sync output, pen, alt screen, cursor (shown, default
+// shape), bracketed paste, cursor keys, keypad, every mouse mode, focus
+// reports, kitty keyboard flags (every level) and xterm's modifyOtherKeys
+// -- left on, ⌃Q and friends would arrive as escape codes at the shell.
+// (Not the scroll region: dropping it homes the cursor, and the app's
+// goodbye knows where the cursor should be. A crash has no goodbye, so the
+// rescue drops the region first: kRegion.)
+inline constexpr char kReset[] =
+    "\x1b[?2026l\x1b[0m\x1b[?1049l\x1b[?25h\x1b[0 q\x1b[?2004l\x1b[?1l\x1b>"
+    "\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2029l\x1b[?1004l\x1b[<99u\x1b[=0;1u\x1b[>4m";
+inline constexpr char kRegion[] = "\x1b[?2026l\x1b[r";
+inline constexpr char kCrlf[] = "\r\n";
+
+inline void rescue(int sig, siginfo_t* info, void*) {
+    if (g_armed) {
+        g_armed = 0;
+        (void)!::write(g_out, kRegion, sizeof kRegion - 1);
+        (void)!::write(g_out, kReset, sizeof kReset - 1);
+        (void)!::write(g_out, kCrlf, sizeof kCrlf - 1);
+        ::tcsetattr(g_in, TCSAFLUSH, &g_saved);
+    }
+    // ...and on to whoever had the signal before (the default: a core and
+    // the right exit status; a sanitizer: its report). A real fault re-runs
+    // the instruction when we return, which lands there with the details; a
+    // signal that was sent (kill, abort) is sent again.
+    for (std::size_t i = 0; i < std::size(kFatal); ++i)
+        if (kFatal[i] == sig) ::sigaction(sig, &g_old[i], nullptr);
+    const bool fault = (sig == SIGSEGV || sig == SIGBUS || sig == SIGFPE || sig == SIGILL) && info && info->si_code > 0;
+    if (!fault) ::raise(sig);
+}
+}  // namespace detail::shared_tty
+
+class SharedTty {
+public:
+    struct Size { int cols = 80, rows = 24; };
+
+    /// Every mode a shared-tty app may have set, back to the terminal's own
+    /// (what release() and the crash rescue send).
+    [[nodiscard]] static constexpr std::string_view reset_modes() noexcept {
+        return {detail::shared_tty::kReset, sizeof detail::shared_tty::kReset - 1};
+    }
+
+    SharedTty() = default;
+    SharedTty(const SharedTty&) = delete;
+    SharedTty& operator=(const SharedTty&) = delete;
+    ~SharedTty() { cooked(); }
+
+    /// Take the terminal on `in`/`out`: raw (every byte as typed, one at a
+    /// time, nothing echoed), and armed so a crash gives it back. False if
+    /// `in` isn't a terminal.
+    [[nodiscard]] bool open(int in = STDIN_FILENO, int out = STDOUT_FILENO) noexcept {
+        namespace d = detail::shared_tty;
+        in_ = in;
+        out_ = out;
+        termios t{};
+        if (::tcgetattr(in_, &t) != 0) return false;
+        saved_ = t;
+        d::g_in = in_;
+        d::g_out = out_;
+        d::g_saved = t;
+        d::g_armed = 1;
+        for (std::size_t i = 0; i < std::size(d::kFatal); ++i) {
+            struct sigaction sa{};
+            sa.sa_sigaction = d::rescue;
+            sigemptyset(&sa.sa_mask);
+            sa.sa_flags = SA_NODEFER | SA_SIGINFO;
+            ::sigaction(d::kFatal[i], &sa, &d::g_old[i]);
+        }
+        ::cfmakeraw(&t);
+        t.c_cc[VMIN] = 1;
+        t.c_cc[VTIME] = 0;
+        raw_ = ::tcsetattr(in_, TCSANOW, &t) == 0;
+        return raw_;
+    }
+
+    [[nodiscard]] bool raw() const noexcept { return raw_; }
+    [[nodiscard]] int input_handle() const noexcept { return in_; }
+    [[nodiscard]] int output_handle() const noexcept { return out_; }
+
+    [[nodiscard]] Size size() const noexcept {
+        winsize ws{};
+        if (::ioctl(out_, TIOCGWINSZ, &ws) != 0 || ws.ws_col == 0 || ws.ws_row == 0) return {};
+        return {ws.ws_col, ws.ws_row};
+    }
+
+    /// One read of what's there (the caller saw it readable): >0 bytes,
+    /// 0 = nothing after all (EINTR/EAGAIN), -1 = the terminal is gone.
+    [[nodiscard]] long read(char* buf, std::size_t cap) noexcept {
+        const ssize_t n = ::read(in_, buf, cap);
+        if (n > 0) return n;
+        if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
+        return -1;
+    }
+
+    /// All of `bytes`, in order. The terminal sets the pace: a slow one
+    /// holds the writer here, which is the backpressure a relay wants (the
+    /// app stops reading its source while the terminal catches up).
+    void write(std::string_view bytes) noexcept {
+        const char* p = bytes.data();
+        std::size_t left = bytes.size();
+        while (left > 0) {
+            const ssize_t n = ::write(out_, p, left);
+            if (n > 0) { p += n; left -= static_cast<std::size_t>(n); continue; }
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                pollfd pf{out_, POLLOUT, 0};
+                (void)::poll(&pf, 1, 100);
+                continue;
+            }
+            return;  // the terminal is gone: nothing more to say to it
+        }
+    }
+
+    /// After turning the terminal's reports off (mouse, focus): swallow what
+    /// it already sent -- reports in flight would otherwise be read by the
+    /// next program here (the shell) as typed junk like `[<35;12;5M`. Waits
+    /// until input is quiet for 40 ms (at most 300 ms), then discards it.
+    void drain_reports() noexcept {
+        char buf[4096];
+        for (int waited = 0; waited < 300;) {
+            pollfd p{in_, POLLIN, 0};
+            if (::poll(&p, 1, 40) <= 0) break;
+            if (::read(in_, buf, sizeof buf) <= 0) break;
+            waited += 40;
+        }
+        ::tcflush(in_, TCIFLUSH);
+    }
+
+    /// Give the terminal back: `goodbye` (the app's last bytes -- where the
+    /// cursor goes, what's cleared), every mode reset, in-flight reports
+    /// swallowed, cooked mode restored. Idempotent.
+    void release(std::string_view goodbye) noexcept {
+        if (!raw_) return;
+        write(goodbye);
+        write(reset_modes());
+        drain_reports();
+        cooked();
+    }
+
+    /// Back to cooked mode without saying anything (a child takes the tty
+    /// next and sets it up itself).
+    void cooked() noexcept {
+        detail::shared_tty::g_armed = 0;
+        if (!raw_) return;
+        ::tcsetattr(in_, TCSAFLUSH, &saved_);
+        raw_ = false;
+    }
+
+    /// Raw for a moment, to swallow a dead session's reports (a child that
+    /// owned the tty died without turning its mouse off): raw, drain, back.
+    static void swallow_reports(int in = STDIN_FILENO) noexcept {
+        termios saved{};
+        if (::tcgetattr(in, &saved) != 0) return;
+        termios t = saved;
+        ::cfmakeraw(&t);
+        t.c_cc[VMIN] = 1;
+        t.c_cc[VTIME] = 0;
+        if (::tcsetattr(in, TCSANOW, &t) != 0) return;
+        SharedTty probe;
+        probe.in_ = in;
+        probe.drain_reports();
+        ::tcsetattr(in, TCSAFLUSH, &saved);
+    }
+
+private:
+    int in_ = STDIN_FILENO, out_ = STDOUT_FILENO;
+    termios saved_{};
+    bool raw_ = false;
+};
+
+}  // namespace maya

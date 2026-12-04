@@ -103,6 +103,13 @@ template <class P, class H, class... A>
 int run_on(H& host, A&&... args) {
     return ::jaal::run<P>(host, std::forward<A>(args)...);
 }
+}  // namespace maya
+
+// A terminal SHARED with another program's output (a multiplexer): raw
+// bytes in, relayed bytes out, the tty handed back clean. run_on() it.
+#include "host/shared.hpp"
+
+namespace maya {
 
 // ── Values that cross threads ───────────────────────────────────────────
 using ::jaal::Sendable;

@@ -1002,6 +1002,18 @@ set_tests_properties(
             add_test(NAME test_host COMMAND test_host)
             set_tests_properties(test_host PROPERTIES TIMEOUT 120)
 
+            # test_shared_host: maya::shared_host (a terminal shared with
+            # relayed output, a multiplexer's shape) in a real pty.
+            if(NOT MAYA_TARGET_WINDOWS AND NOT MAYA_TARGET_APPLE)
+                add_executable(test_shared_host tests/test_shared_host.cpp)
+                target_link_libraries(test_shared_host PRIVATE maya_app util)
+                if(MAYA_APP_STD_FLAG)
+                    target_compile_options(test_shared_host PRIVATE ${MAYA_APP_STD_FLAG})
+                endif()
+                add_test(NAME test_shared_host COMMAND test_shared_host)
+                set_tests_properties(test_shared_host PROPERTIES TIMEOUT 60)
+            endif()
+
             # host_pty_test drives host_probe in a real pty: keys, a timer that
             # comes and goes, SIGWINCH, quit. Needs pyte; skips without it.
             if(NOT MAYA_TARGET_WINDOWS)

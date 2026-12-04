@@ -127,3 +127,7 @@ widget/input.hpp: const_cast thread_local
 widget/scrollable.hpp: const_cast
 widget/agentty/scrollbar.hpp: const_cast
 widget/tree.hpp: const_cast
+
+# The crash rescue's armed flag: a signal handler may only write a
+# volatile sig_atomic_t (POSIX), so volatile here IS the safe type.
+terminal/shared_tty.hpp: volatile
