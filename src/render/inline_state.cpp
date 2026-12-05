@@ -90,6 +90,71 @@ FinalizeResult InlineFrameState::finalize() && noexcept {
     return FinalizeResult{std::move(out), std::move(s)};
 }
 
+FinalizeResult InlineFrameState::released_to_child() && noexcept {
+    std::string out;
+    // Back to the resting row first (the caret epilogue may have parked the
+    // cursor inside the frame), exactly as finalize() does.
+    if (cursor_row_offset_ > 0) {
+        ansi::write_cursor_down(out, cursor_row_offset_);
+        cursor_row_offset_ = 0;
+    }
+    // Erase every on-screen row of the frame, bottom-up, and leave the cursor
+    // at column 0 of the top one. One EL per row, never ED: tmux (and any
+    // terminal with scroll-on-clear) turns an ED that covers the screen into
+    // "push the screen into history", which would put the stale frame there.
+    const int on_screen = std::max(0, screen_rows_);
+    out += "\x1b[0m\r";
+    for (int i = 0; i < on_screen; ++i) {
+        out += "\x1b[2K";
+        if (i + 1 < on_screen) out += "\x1b[A";
+    }
+    if (cursor_hidden_) out.append("\x1b[?25h");
+    if (decawm_off_)    out.append("\x1b[?7h");
+    if (cursor_shape_ != 0) out.append("\x1b[0 q");
+    if (cursor_color_ != 0) out.append("\x1b]112\x1b\\");
+
+    // The rows above the on-screen part are in native scrollback for good.
+    // Keep their cells (the first rows of prev_cells_) so the post-child
+    // paint can prove the new canvas still starts with them and resume below.
+    const int history = std::max(0, prev_rows_ - on_screen);
+    InlineFrameState s{std::move(*this)};
+    const int W = s.prev_width_;
+    s = std::move(s).reset_state();          // a fresh paint: case (A)
+    s.cursor_row_offset_ = 0;
+    s.cursor_shape_ = 0;
+    s.cursor_color_ = 0;
+    s.cursor_shown_ = false;
+    if (history > 0 && W > 0
+        && s.prev_cells_.size() >= static_cast<std::size_t>(history) * W) {
+        s.below_history_ = true;
+        s.history_rows_  = history;
+        s.history_width_ = W;
+        s.prev_width_    = 0;                // stays case (A), not case (B)
+    }
+    ++s.gen_;
+    return FinalizeResult{std::move(out), std::move(s)};
+}
+
+InlineFrameState InlineFrameState::history_trimmed(int rows) && noexcept {
+    InlineFrameState s{std::move(*this)};
+    if (!s.below_history_ || rows <= 0) return s;
+    const int W = s.history_width_;
+    const int drop = std::min(rows, s.history_rows_);
+    if (W > 0 && drop > 0) {
+        const std::size_t keep = static_cast<std::size_t>(s.history_rows_ - drop) * W;
+        uint64_t* p = s.prev_cells_.data();
+        std::memmove(p, p + static_cast<std::size_t>(drop) * W, keep * sizeof(uint64_t));
+        s.history_rows_ -= drop;
+    }
+    if (s.history_rows_ <= 0) {
+        s.below_history_ = false;
+        s.history_rows_ = 0;
+        s.history_width_ = 0;
+    }
+    ++s.gen_;
+    return s;
+}
+
 InlineFrameState InlineFrameState::committed(ScrollbackMarker marker) && noexcept {
     InlineFrameState s{std::move(*this)};
     const int rows = marker.rows();

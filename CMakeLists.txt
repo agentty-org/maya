@@ -956,7 +956,8 @@ set_tests_properties(
 
         set(_maya_posix_tests test_inline_frame test_composer_caret_shrink
             test_tmux_capabilities test_fresh_oversized_scrollback
-            test_scrollback_replay test_placed test_tty_modes)
+            test_scrollback_replay test_placed test_tty_modes
+            test_suspend_scrollback)
         if(NOT MAYA_TARGET_APPLE)
             list(APPEND _maya_posix_tests test_terminal_restore)
         endif()

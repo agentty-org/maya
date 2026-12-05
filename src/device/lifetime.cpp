@@ -17,6 +17,29 @@ void Device::finalize_inline_frame() noexcept {
     std::string buf;
     in_coherence_ = inline_frame::finalize_coherence(
         std::move(in_coherence_), buf);
+    write_inline_bytes_(buf);
+}
+
+// Suspend's counterpart to finalize: a Synced or Stale frame (one that is
+// on screen) erases its visible rows and becomes a Fresh frame that knows
+// what is already in scrollback; any other state just finalizes, exactly as
+// before. Never Sealed: the frame has to paint again after the child.
+void Device::release_inline_frame() noexcept {
+    if (!inline_terminal_) return;
+    using namespace inline_frame;
+    std::string buf;
+    if (auto* s = std::get_if<InlineFrame<Synced>>(&in_coherence_)) {
+        in_coherence_ = std::move(*s).released_to_child(buf);
+    } else if (auto* st = std::get_if<InlineFrame<Stale>>(&in_coherence_)) {
+        in_coherence_ = std::move(*st).released_to_child(buf);
+    } else {
+        finalize_inline_frame();
+        return;
+    }
+    write_inline_bytes_(buf);
+}
+
+void Device::write_inline_bytes_(const std::string& buf) noexcept {
     if (!buf.empty() && output_handle_ != platform::invalid_handle) {
         // Best effort through the writer first (keeps ordering with any
         // residue from the last frame), raw write as fallback.

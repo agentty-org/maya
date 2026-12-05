@@ -212,14 +212,15 @@ void Device::suspend(const std::function<void()>& fn) {
         }
     }
 
-    // The inline frame owes cursor-restore bytes: the hardware-caret
-    // epilogue leaves the physical cursor at the caret cell, rows ABOVE
-    // the frame bottom. The child (editor / pager) starts writing at
-    // the cursor — from mid-frame it would clobber the composer rows
-    // (same failure as the exit path). finalize seals the chain and
-    // returns the cursor to the resting row; the post-child re-anchor
-    // below already re-seeds Empty, so losing frame state here is free.
-    finalize_inline_frame();
+    // The inline frame owes cursor-restore bytes (the hardware-caret
+    // epilogue parks the cursor inside the frame) and its on-screen rows
+    // must not be left for the child: an editor or command writes from the
+    // cursor, and whatever is on screen above its output is what scrolls
+    // into history. release_inline_frame() erases the frame's visible rows,
+    // parks the cursor at their top, restores the modes the frame claimed,
+    // and keeps a Fresh frame that knows which rows are already in native
+    // scrollback, so the repaint after the child does not print them again.
+    release_inline_frame();
 
     if (mouse_enabled_ && output_handle_ != platform::invalid_handle)
         (void)platform::io_write_all(output_handle_, kMouseOff);
@@ -255,13 +256,15 @@ void Device::suspend(const std::function<void()>& fn) {
     // ── Re-anchor rendering ──
     fs_coherence_ = coherent::Divergent{};
     if (inline_terminal_) {
-        // The child may have scrolled/printed anything; no prior inline
-        // state is trustworthy. Re-seed to Empty — the next render takes
-        // the first-frame path (case A): serialize at the cursor's
-        // current row, growing downward, leaving the child's output
-        // intact above. This is the same safe initial state create()
-        // uses, for the same reason.
-        in_coherence_ = inline_frame::InlineFrame<inline_frame::Empty>{};
+        // The child may have scrolled/printed anything below the history
+        // the frame had already committed; the on-screen rows are gone. The
+        // frame is Fresh (set by release_inline_frame above): the next
+        // render takes the first-frame path (case A) from the cursor's
+        // current row, growing downward, leaving the child's output intact
+        // above — and resumes BELOW the rows that were already in native
+        // scrollback rather than printing them a second time.
+        if (!std::holds_alternative<inline_frame::InlineFrame<inline_frame::Fresh>>(in_coherence_))
+            in_coherence_ = inline_frame::InlineFrame<inline_frame::Empty>{};
         // The frame anchor learned at create() is stale — the child
         // moved the cursor arbitrarily. Zero it so mouse translation
         // doesn't mis-map rows until the next DSR/anchor pass.

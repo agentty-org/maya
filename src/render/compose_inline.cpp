@@ -360,7 +360,11 @@ compose_inline_frame_impl(const Canvas& canvas,
     // Width change invalidates the cached cell buffer — row layouts shift.
     // Reset clears prev_width / prev_rows but doesn't free prev_cells; the
     // next resize will reuse the allocation if it's already big enough.
-    if (state.prev_width_ != W) {
+    // A frame released to a child (below_history_) has prev_width_ 0 by
+    // design and keeps the history it remembers: case (A) below compares
+    // history_width_ itself and falls back to a one-screen paint on a
+    // real width change.
+    if (state.prev_width_ != W && !state.below_history_) {
         state = std::move(state).reset_state();
         // Width-flap memory recovery: if the buffer is dramatically
         // larger than what this frame needs, release the excess so
@@ -596,6 +600,9 @@ compose_inline_frame_impl(const Canvas& canvas,
     //       Composer stays at its viewport row — no "rushes to
     //       bottom" jolt, scrollback preserved.
     if (prev_rows == 0) {
+        // First row of the canvas this paint emits. Non-zero only when case
+        // (A) resumes below rows already in scrollback (released_to_child).
+        int resume_from = 0;
         // Audit finding #2 history: an earlier case-(B) implementation
         // emitted serialize() from canvas row 0 with a cursor_up capped
         // at term_h-1; when content_rows > term_h the bottom-edge
@@ -786,8 +793,29 @@ compose_inline_frame_impl(const Canvas& canvas,
             // trailing newline, or a `read -p` prompt). serialize() only
             // emits \r\n BETWEEN rows; the first row would otherwise
             // start at whatever column the host left the cursor at.
+            //
+            // After a child process (released_to_child), the top
+            // history_rows_ rows of the frame are already in native
+            // scrollback and immutable: resume BELOW them when the canvas
+            // provably still starts with those exact cells. Otherwise fall
+            // back to the viewport-capped tail, which never re-emits more
+            // than one screen.
+            if (state.below_history_) {
+                const int H = state.history_rows_;
+                const std::size_t need = static_cast<std::size_t>(H) * W;
+                const bool same =
+                    H > 0 && H < content_rows && state.history_width_ == W
+                    && state.prev_cells_.size() >= need
+                    && canvas.cell_count() >= need
+                    && std::memcmp(state.prev_cells_.data(), cells,
+                                   need * sizeof(uint64_t)) == 0;
+                resume_from = same ? H : std::max(0, content_rows - term_h);
+                state.below_history_ = false;
+                state.history_rows_  = 0;
+                state.history_width_ = 0;
+            }
             out += '\r';
-            serialize(canvas, pool, out, content_rows);
+            serialize(canvas, pool, out, content_rows, resume_from);
             state.ghost_rows_above_ = 0;
         }
         // Frame epilogue (hardware caret or davidwed park) — see
@@ -812,8 +840,11 @@ compose_inline_frame_impl(const Canvas& canvas,
         state.prev_width_ = W;
         state.prev_rows_  = content_rows;
         state.wire_cursor_rows_ = std::min(content_rows, term_h);
+        // Case (B) fills up to one screen in place; case (A) grows from
+        // the cursor, scrolling once it passes the bottom. Either way the
+        // frame's on-screen part is what was emitted, capped at a screen.
+        state.screen_rows_ = std::min(content_rows - resume_from, term_h);
         ++state.gen_;   // content-advancing: invalidates any outstanding marker
-        // Seed per-row hashes for the whole fresh frame and the combine.
         {
             const uint64_t* cbase = state.prev_cells_.data();
             state.row_hashes_.assign(static_cast<std::size_t>(content_rows), 0);
@@ -1183,6 +1214,13 @@ compose_inline_frame_impl(const Canvas& canvas,
     state.prev_width_ = W;
     state.prev_rows_  = content_rows;
     state.wire_cursor_rows_ = std::min(content_rows, term_h);
+    // The diff walked from the previous resting row to the new one, so the
+    // frame's on-screen part moved by the height change: it grows into the
+    // blank screen below (capped at a screen) and shrinks from the bottom.
+    // A frame that overflowed and then shrank keeps its top in scrollback
+    // and leaves the screen below it blank, so this can be < min(rows, h).
+    state.screen_rows_ = std::clamp(state.screen_rows_ + (content_rows - prev_rows),
+                                    std::min(1, content_rows), term_h);
     ++state.gen_;   // content-advancing: invalidates any outstanding marker
 
     // ── Production shadow-of-wire hash (incremental) ───────────────────

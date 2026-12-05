@@ -469,6 +469,16 @@ public:
         // the inline coherence variant (which is Empty in grid mode).
         if (grid_mode_) { grid_pending_commit_ += rows; return; }
         if (!is_inline()) return;
+        // Between a suspend and the first paint after it, the frame is a
+        // Fresh one remembering the rows already in scrollback. A trim in
+        // that gap drops rows off the top of the canvas, so drop the same
+        // rows off what it remembers or the resume point would be off.
+        if (auto* f = std::get_if<inline_frame::InlineFrame<inline_frame::Fresh>>(
+                &in_coherence_)) {
+            in_coherence_ = std::move(*f).history_trimmed(rows);
+            canvas_preserve_inhibit_ = true;
+            return;
+        }
         auto* s = std::get_if<inline_frame::InlineFrame<inline_frame::Synced>>(
             &in_coherence_);
         if (!s) return;
@@ -731,6 +741,11 @@ public:
     // issued from there would drop the shell prompt mid-frame,
     // clobbering the remaining rows in scrollback. Idempotent.
     void finalize_inline_frame() noexcept;
+    // Suspend's version of finalize_inline_frame: erase the frame's on-screen
+    // rows for the child and keep a Fresh frame that resumes below the rows
+    // already in scrollback. See Device::suspend.
+    void release_inline_frame() noexcept;
+    void write_inline_bytes_(const std::string& buf) noexcept;
 
     // Move-only
     Device(Device&&) noexcept;

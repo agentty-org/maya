@@ -342,6 +342,14 @@ public:
     [[nodiscard]] int      prev_width()       const noexcept { return prev_width_; }
     [[nodiscard]] int      prev_rows()        const noexcept { return prev_rows_; }
     [[nodiscard]] int      wire_cursor_rows() const noexcept { return wire_cursor_rows_; }
+    /// A fresh state whose first paint resumes BELOW rows this frame already
+    /// pushed into native scrollback (see released_to_child()).
+    [[nodiscard]] bool     resumes_below_history() const noexcept { return below_history_; }
+    /// Rows of the last frame physically on screen, ending at the resting
+    /// row. Usually min(prev_rows, term_h); FEWER after a frame that
+    /// overflowed then shrank (its top stays in scrollback, the screen below
+    /// its new bottom is blank). 0 before the first paint.
+    [[nodiscard]] int      screen_rows()      const noexcept { return screen_rows_; }
     /// Rows ABOVE the resting row (last wire row) where the hardware-
     /// caret epilogue left the physical cursor (0 = classic parked
     /// position). See the epilogue in compose_inline_frame_impl.
@@ -377,6 +385,10 @@ public:
         s.shadow_hash_       = static_cast<uint64_t>(-1);
         s.ghost_rows_above_  = 0;
         s.wire_cursor_rows_  = 0;
+        s.below_history_     = false;
+        s.history_rows_      = 0;
+        s.history_width_     = 0;
+        s.screen_rows_       = 0;
         s.row_hashes_.clear();
         // cursor_row_offset_ is deliberately PRESERVED: it describes the
         // physical terminal cursor (rows above the last frame's resting
@@ -498,6 +510,31 @@ public:
         return s;
     }
 
+    /// Hand the screen to a child process (an editor, a command run on the
+    /// real tty) without losing track of what is already in scrollback.
+    ///
+    /// Emits: the caret-epilogue normalization, an erase of every row of
+    /// this frame that is on screen (bottom-up, one EL per row: ED from the
+    /// home position makes tmux's scroll-on-clear push the screen into
+    /// history), and the mode restores finalize() owes. The cursor ends at
+    /// column 0 of the frame's top on-screen row, so the child starts where
+    /// the frame was and no stale copy of it (composer, status bar) is left
+    /// for the child's output to scroll into history.
+    ///
+    /// The successor is a fresh state that remembers how many rows of the
+    /// frame were already in native scrollback (history_rows) and keeps
+    /// their cells. Its first paint (case A) resumes BELOW them: if the new
+    /// canvas still starts with those rows, it emits only the rows after
+    /// them. A plain fresh paint re-emitted the whole canvas, printing every
+    /// row already in scrollback a second time.
+    [[nodiscard]] FinalizeResult released_to_child() && noexcept;
+
+    /// The host dropped `rows` rows off the top of its canvas (a scrollback
+    /// trim) while this released state waited for its first paint: drop the
+    /// same rows off the remembered history so the post-child paint still
+    /// lines up. Only rows that are in history can go.
+    [[nodiscard]] InlineFrameState history_trimmed(int rows) && noexcept;
+
 private:
     // ── Friend set: the only code allowed to touch private fields ───
     //
@@ -569,6 +606,14 @@ private:
     uint32_t      cursor_color_      = 0;
     int           ghost_rows_above_ = 0;
     int           wire_cursor_rows_ = 0;
+    // Set by released_to_child(): the next first-frame paint (case A)
+    // resumes below history_rows_ rows already in native scrollback, whose
+    // cells prev_cells_ still holds. Consumed (cleared) by that paint.
+    bool          below_history_    = false;
+    int           history_rows_     = 0;
+    int           history_width_    = 0;   // the width history_rows_ were painted at
+    // Rows of the last frame physically on screen (see screen_rows()).
+    int           screen_rows_      = 0;
     uint64_t      shadow_hash_      = static_cast<uint64_t>(-1);
     // Monotonic identity stamp for ScrollbackMarker generation-binding.
     // Starts at 0 on the initial state; every content-advancing

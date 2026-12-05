@@ -81,7 +81,10 @@ void Device::handle_resize() {
                     // anything from us yet. Stay Fresh; the next render's
                     // case (A) paints at the new dimensions from the
                     // cursor's current position without disturbing the
-                    // host content above.
+                    // host content above. A Fresh frame waiting out a
+                    // child keeps its history only at the width it was
+                    // painted at; its first paint checks the width and
+                    // falls back to a one-screen paint if it changed.
                     return std::move(arm);
                 } else if constexpr (std::is_same_v<T,
                         inline_frame::InlineFrame<inline_frame::HardReset>>) {

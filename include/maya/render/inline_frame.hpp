@@ -208,10 +208,25 @@ public:
     /// Finalize without rendering.
     [[nodiscard]] InlineFrame<Sealed> finalize(std::string& out) && noexcept;
 
+    /// The host trimmed `rows` rows off the top of its canvas before this
+    /// frame's first paint. A Fresh frame that resumes below history (after
+    /// a child process) drops the same rows from what it remembers, so the
+    /// paint still lines up; any other Fresh frame is unaffected.
+    [[nodiscard]] InlineFrame<Fresh> history_trimmed(int rows) && noexcept {
+        return InlineFrame<Fresh>{std::move(state_).history_trimmed(rows)};
+    }
+
+    /// Whether the first paint will resume below rows already in scrollback.
+    [[nodiscard]] bool resumes_below_history() const noexcept {
+        return state_.resumes_below_history();
+    }
+
 private:
     InlineFrame() noexcept = default;
     explicit InlineFrame(InlineFrameState s) noexcept : state_(std::move(s)) {}
     friend class InlineFrame<Empty>;
+    friend class InlineFrame<Synced>;
+    friend class InlineFrame<Stale>;
     friend class InlineFrame<HardReset>;
     friend RenderOutcome detail::lift_commit_outcome(CommitOutcome) noexcept;
 
@@ -300,6 +315,19 @@ public:
     [[nodiscard]] int wire_cursor_rows() const noexcept {
         return state_.wire_cursor_rows();
     }
+    /// Rows of this frame physically on screen (see InlineFrameState).
+    [[nodiscard]] int screen_rows() const noexcept { return state_.screen_rows(); }
+
+    /// Hand the screen to a child process. Appends to `out` the bytes that
+    /// erase this frame's on-screen rows and restore the terminal modes it
+    /// claimed; returns a Fresh frame whose first paint resumes below the
+    /// rows that were already in native scrollback instead of printing
+    /// them again. See InlineFrameState::released_to_child.
+    [[nodiscard]] InlineFrame<Fresh> released_to_child(std::string& out) && noexcept {
+        auto r = std::move(state_).released_to_child();
+        out.append(r.restore_bytes);
+        return InlineFrame<Fresh>{std::move(r.sealed)};
+    }
     /// Identity stamp of the underlying state (see InlineFrameState::
     /// generation / ScrollbackMarker). A marker minted from this frame
     /// carries this value; committing it against a frame whose stamp has
@@ -348,6 +376,15 @@ public:
 
     [[nodiscard]] int rows()  const noexcept { return state_.prev_rows(); }
     [[nodiscard]] int width() const noexcept { return state_.prev_width(); }
+
+    /// Same as InlineFrame<Synced>::released_to_child: a Stale frame is
+    /// still on screen (its repaint is only pending), so the same rows are
+    /// in scrollback and the same rows need erasing.
+    [[nodiscard]] InlineFrame<Fresh> released_to_child(std::string& out) && noexcept {
+        auto r = std::move(state_).released_to_child();
+        out.append(r.restore_bytes);
+        return InlineFrame<Fresh>{std::move(r.sealed)};
+    }
 
     /// Escalate to HardReset (e.g. when a Stale render's write also
     /// fails — the soft path is no longer trustworthy).
