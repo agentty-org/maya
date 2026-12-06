@@ -107,7 +107,11 @@ int run_on(H& host, A&&... args) {
 
 // A terminal SHARED with another program's output (a multiplexer): raw
 // bytes in, relayed bytes out, the tty handed back clean. run_on() it.
+// POSIX only: a shared tty is a termios tty (maya/terminal/shared_tty.hpp),
+// and an unguarded include broke every Windows TU that includes runtime.hpp.
+#if !MAYA_OS_WINDOWS
 #include "host/shared.hpp"
+#endif
 
 namespace maya {
 

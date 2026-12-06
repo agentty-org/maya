@@ -22,6 +22,20 @@
     }                                                                    \
 } while (0)
 
+// Built with a sanitizer that owns SIGSEGV (ASan, TSan, MSan)?
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+inline constexpr bool kSanitized = true;
+#elif defined(__has_feature)
+#  if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) \
+      || __has_feature(memory_sanitizer)
+inline constexpr bool kSanitized = true;
+#  else
+inline constexpr bool kSanitized = false;
+#  endif
+#else
+inline constexpr bool kSanitized = false;
+#endif
+
 #if MAYA_OS_POSIX && !MAYA_OS_APPLE
 
 #include <maya/runtime.hpp>
@@ -204,7 +218,16 @@ void test_crash_gives_back() {
     const std::size_t before = t.got.size();
     t.send("!");
     const int st = t.wait_exit();
-    CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGSEGV);   // it still dies of the crash
+    // The rescue chains to the previous SIGSEGV handler. Under ASan/TSan
+    // that is the sanitizer's, which prints its report and exits 1 instead
+    // of dying of the signal (shared_tty.hpp: "a sanitizer: its report").
+    // Either way the process must not carry on, and the hand-back below
+    // must have happened.
+    if (kSanitized)
+        CHECK((WIFSIGNALED(st) && WTERMSIG(st) == SIGSEGV)
+              || (WIFEXITED(st) && WEXITSTATUS(st) != 0));
+    else
+        CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGSEGV);   // it still dies of the crash
     CHECK(modes_reset(t.got, before));                    // ...having reset the modes
     CHECK(t.got.find("\x1b[r", before) != std::string::npos);  // and dropped any scroll region
     CHECK(t.cooked());
