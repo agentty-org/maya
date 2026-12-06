@@ -219,12 +219,13 @@ void test_crash_gives_back() {
     t.send("!");
     const int st = t.wait_exit();
     // The rescue chains to the previous SIGSEGV handler. Under ASan/TSan
-    // that is the sanitizer's, which prints its report and exits 1 instead
-    // of dying of the signal (shared_tty.hpp: "a sanitizer: its report").
+    // that is the sanitizer's, which prints its report and ends the process
+    // its own way: exit 1, or SIGABRT with abort_on_error=1 (maya's CI) --
+    // not death by SIGSEGV (shared_tty.hpp: "a sanitizer: its report").
     // Either way the process must not carry on, and the hand-back below
     // must have happened.
     if (kSanitized)
-        CHECK((WIFSIGNALED(st) && WTERMSIG(st) == SIGSEGV)
+        CHECK((WIFSIGNALED(st) && (WTERMSIG(st) == SIGSEGV || WTERMSIG(st) == SIGABRT))
               || (WIFEXITED(st) && WEXITSTATUS(st) != 0));
     else
         CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGSEGV);   // it still dies of the crash
