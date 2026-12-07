@@ -191,6 +191,7 @@ using ::jaal::platform::readiness;
 using ::jaal::platform::wait_result;
 #if !MAYA_OS_WINDOWS
 using ::jaal::platform::posix_process;
+using ::jaal::platform::posix_pty;       // + release()/adopt(): a pty across exec
 using ::jaal::platform::poll_reactor;
 #else
 using ::jaal::platform::windows_process;
@@ -241,6 +242,21 @@ using ::jaal::platform::std_is_terminal;
 using ::jaal::platform::std_terminal_size;
 using ::jaal::platform::std_write;
 using ::jaal::platform::cells;
+using ::jaal::platform::anonymous_file;
+using ::jaal::platform::read_all;
+using ::jaal::platform::exec_keeping;
+using ::jaal::platform::set_close_on_exec;
+using ::jaal::platform::log_crashes;
+using ::jaal::platform::socket_handle;
+using ::jaal::platform::write_some_to;
+using ::jaal::platform::read_some_from;
+using ::jaal::platform::path_exists;
+using ::jaal::platform::opener_argv;
+using ::jaal::platform::exec_replace;
+using ::jaal::platform::find_program;
+using ::jaal::platform::set_env;
+using ::jaal::platform::editor_argv;
+using ::jaal::platform::utf8_args;
 }  // namespace platform
 
 // ── Test hosts: run a program without a terminal ────────────────────────

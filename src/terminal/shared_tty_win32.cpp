@@ -33,9 +33,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
 
 #ifndef ENABLE_VIRTUAL_TERMINAL_INPUT
 #  define ENABLE_VIRTUAL_TERMINAL_INPUT 0x0200
@@ -91,6 +93,52 @@ void put_utf8(std::string& out, char32_t c) {
 }
 
 }  // namespace
+
+std::string SharedTty::decode_win32_input(std::string_view in) {
+    std::string src = std::exchange(pending_, {});
+    src.append(in);
+    std::string out;
+    out.reserve(src.size());
+    std::size_t i = 0;
+    while (i < src.size()) {
+        if (src[i] != '\x1b') { out.push_back(src[i++]); continue; }
+        // ESC [ digits/semicolons... '_'
+        std::size_t j = i + 1;
+        if (j >= src.size()) { out.push_back(src[i++]); continue; }   // ESC alone: the Escape key
+        if (src[j] != '[') { out.push_back(src[i++]); continue; }
+        ++j;
+        while (j < src.size() && ((src[j] >= '0' && src[j] <= '9') || src[j] == ';')) ++j;
+        if (j >= src.size()) {
+            if (j - i < 64) { pending_ = src.substr(i); break; }   // cut by the read: the rest comes next
+            out.append(src, i, j - i);
+            i = j;
+            continue;
+        }
+        if (src[j] != '_') { out.push_back(src[i++]); continue; }   // another CSI: as it is
+        // Vk ; Sc ; Uc ; Kd ; Cs ; Rc  (each optional: Kd 0, Rc 1)
+        unsigned long f[6] = {0, 0, 0, 0, 0, 1};
+        std::size_t k = 0, p = i + 2;
+        for (; p < j && k < 6; ++k) {
+            const std::size_t e = std::min(src.find(';', p), j);
+            if (e > p) f[k] = std::strtoul(src.substr(p, e - p).c_str(), nullptr, 10);
+            p = e + 1;
+        }
+        i = j + 1;
+        const bool down = f[3] != 0;
+        const auto c = static_cast<wchar_t>(f[2]);
+        if (!down || c == 0) continue;   // key-ups, bare modifiers: nothing typed
+        for (unsigned long n = 0; n < (f[5] ? f[5] : 1) && n < 256; ++n) {
+            if (c >= 0xD800 && c <= 0xDBFF) { high_ = c; continue; }
+            if (c >= 0xDC00 && c <= 0xDFFF) {
+                if (high_) put_utf8(out, 0x10000 + ((static_cast<char32_t>(high_) - 0xD800) << 10) + (c - 0xDC00));
+                high_ = 0;
+                continue;
+            }
+            put_utf8(out, c);
+        }
+    }
+    return out;
+}
 
 bool SharedTty::open(int, int) noexcept {
     in_ = ::GetStdHandle(STD_INPUT_HANDLE);
@@ -169,8 +217,8 @@ long SharedTty::read(char* buf, std::size_t cap) noexcept {
     const DWORD want = static_cast<DWORD>(std::min<std::size_t>({std::size(recs), cap / 4, queued}));
     DWORD got = 0;
     if (want == 0 || !::ReadConsoleInputW(static_cast<HANDLE>(in_), recs, want, &got)) return -1;
-    std::string out;
-    out.reserve(got);
+    std::string raw;
+    raw.reserve(got);
     for (DWORD i = 0; i < got; ++i) {
         const INPUT_RECORD& r = recs[i];
         if (r.EventType == WINDOW_BUFFER_SIZE_EVENT) {
@@ -190,13 +238,14 @@ long SharedTty::read(char* buf, std::size_t cap) noexcept {
         for (WORD n = 0; n < (k.wRepeatCount ? k.wRepeatCount : 1); ++n) {
             if (c >= 0xD800 && c <= 0xDBFF) { high_ = c; continue; }
             if (c >= 0xDC00 && c <= 0xDFFF) {
-                if (high_) put_utf8(out, 0x10000 + ((static_cast<char32_t>(high_) - 0xD800) << 10) + (c - 0xDC00));
+                if (high_) put_utf8(raw, 0x10000 + ((static_cast<char32_t>(high_) - 0xD800) << 10) + (c - 0xDC00));
                 high_ = 0;
                 continue;
             }
-            put_utf8(out, c);
+            put_utf8(raw, c);
         }
     }
+    std::string out = decode_win32_input(raw);
     const std::size_t n = std::min(out.size(), cap);
     std::memcpy(buf, out.data(), n);
     return static_cast<long>(n);
@@ -252,6 +301,26 @@ void SharedTty::swallow_reports(int) noexcept {
     probe.drain_reports();
     probe.cooked();
 }
+
+TtySnapshot TtySnapshot::save() noexcept {
+    TtySnapshot m;
+    DWORD i = 0, o = 0;
+    m.ok_ = ::GetConsoleMode(::GetStdHandle(STD_INPUT_HANDLE), &i) && ::GetConsoleMode(::GetStdHandle(STD_OUTPUT_HANDLE), &o);
+    m.in_ = i;
+    m.out_ = o;
+    return m;
+}
+
+void TtySnapshot::restore() const noexcept {
+    if (!ok_) return;
+    ::SetConsoleMode(::GetStdHandle(STD_INPUT_HANDLE), static_cast<DWORD>(in_));
+    ::SetConsoleMode(::GetStdHandle(STD_OUTPUT_HANDLE), static_cast<DWORD>(out_));
+}
+
+// A console child gets CTRL_C_EVENT itself; ignoring it here keeps it from
+// ending us too.
+TtySnapshot::KeysToChild::KeysToChild() noexcept { ::SetConsoleCtrlHandler(nullptr, TRUE); }
+TtySnapshot::KeysToChild::~KeysToChild() { ::SetConsoleCtrlHandler(nullptr, FALSE); }
 
 }  // namespace maya
 

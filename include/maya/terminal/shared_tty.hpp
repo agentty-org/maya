@@ -94,6 +94,29 @@ private:
     unsigned in_cp_ = 0, out_cp_ = 0;
     wchar_t high_ = 0;          // a surrogate waiting for its other half
     Size last_{};
+    std::string pending_;       // a win32-input-mode sequence cut by a read
+    /// ConPTY and Windows Terminal hand a VT-input console app its keys as
+    /// win32-input-mode (CSI Vk;Sc;Uc;Kd;Cs;Rc _, microsoft/terminal #4999)
+    /// when they can: the key the user pressed, as the bytes it means.
+    std::string decode_win32_input(std::string_view in);
+};
+
+/// The terminal's modes now, to put back after a program that may leave
+/// them changed (an ssh session that dropped). And, while a child owns the
+/// terminal, its keys: ^C goes to the child, not to us.
+class TtySnapshot {
+public:
+    [[nodiscard]] static TtySnapshot save() noexcept;
+    void restore() const noexcept;
+    struct KeysToChild {
+        KeysToChild() noexcept;
+        ~KeysToChild();
+        KeysToChild(const KeysToChild&) = delete;
+        KeysToChild& operator=(const KeysToChild&) = delete;
+    };
+private:
+    unsigned long in_ = 0, out_ = 0;
+    bool ok_ = false;
 };
 
 }  // namespace maya
@@ -307,6 +330,40 @@ private:
     int in_ = STDIN_FILENO, out_ = STDOUT_FILENO;
     termios saved_{};
     bool raw_ = false;
+};
+
+/// The terminal's modes now, to put back after a program that may leave
+/// them changed (an ssh session that dropped). And, while a child owns the
+/// terminal, its keys: ^C goes to the child, not to us.
+class TtySnapshot {
+public:
+    [[nodiscard]] static TtySnapshot save() noexcept {
+        TtySnapshot m;
+        m.ok_ = ::tcgetattr(STDIN_FILENO, &m.t_) == 0;
+        return m;
+    }
+    void restore() const noexcept {
+        if (ok_) ::tcsetattr(STDIN_FILENO, TCSANOW, &t_);
+    }
+    struct KeysToChild {
+        KeysToChild() noexcept {
+            struct sigaction ign{};
+            ign.sa_handler = SIG_IGN;
+            ::sigaction(SIGINT, &ign, &int_);
+            ::sigaction(SIGQUIT, &ign, &quit_);
+        }
+        ~KeysToChild() {
+            ::sigaction(SIGINT, &int_, nullptr);
+            ::sigaction(SIGQUIT, &quit_, nullptr);
+        }
+        KeysToChild(const KeysToChild&) = delete;
+        KeysToChild& operator=(const KeysToChild&) = delete;
+    private:
+        struct sigaction int_{}, quit_{};
+    };
+private:
+    termios t_{};
+    bool ok_ = false;
 };
 
 }  // namespace maya
