@@ -47,6 +47,7 @@ auto Device::render(const Element& root) -> Status {
     // (own snapshot + diff), never touches the ANSI witness machine below.
     if (grid_mode_) {
         note_theme_swap();
+        rebase_style_pool_if_full();
         return render_grid_frame(root);
     }
 
@@ -80,6 +81,7 @@ auto Device::render(const Element& root) -> Status {
     // only after a frame composes), so the deferred compose still performs
     // the work.
     note_theme_swap();
+    rebase_style_pool_if_full();
 
     return is_inline() ? render_inline(root, w) : render_fullscreen(root, w);
 }

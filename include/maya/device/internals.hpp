@@ -850,6 +850,36 @@ private:
     void note_theme_swap() {
         if (pool_.retheme()) pending_retheme_ = true;
     }
+
+    // Rebase the style pool before its uint16_t id space runs out.
+    //
+    // Truecolor animation (thinking styles, phase-tinted status bar, card
+    // fills tinted per category) interns previously unseen fg/bg pairs every
+    // frame and the pool keeps them all. Past 65534 ids intern() collapses
+    // every NEW style to id 0 -- the default style -- and stays saturated
+    // for the rest of the session. Styles interned earlier keep working, so
+    // the screen degrades piecemeal: the fill shape's half-block card edges
+    // turn into thick default-fg bars, fills and tints vanish, text goes
+    // plain. Only the fullscreen path used to rebase; inline (agentty) and
+    // grid never did, so a long session always got there eventually.
+    //
+    // Clearing renumbers every style, which to the wire diffs is exactly a
+    // theme swap (same ids, new meaning): latch pending_retheme_ and each
+    // path's existing swap handling drops the component cache, clears the
+    // canvas and forces a full re-state. Headroom is sized to the VIEWPORT
+    // (an inline canvas can be thousands of rows tall) and capped at half
+    // the id space so the rebase can never fire on consecutive frames.
+    void rebase_style_pool_if_full() {
+        constexpr std::size_t kUsableStyleIds = 65534;
+        const auto viewport_cells =
+            static_cast<std::size_t>(std::max(1, size_.width.raw())) *
+            static_cast<std::size_t>(std::max(1, size_.height.raw()));
+        const auto headroom = std::min(kUsableStyleIds / 2,
+            std::max<std::size_t>(4096, viewport_cells + 1024));
+        if (!pool_.overflowed() && pool_.size() < kUsableStyleIds - headroom) return;
+        pool_.clear();
+        pending_retheme_ = true;
+    }
     // Initial state matters: in inline mode, defaulting to anything
     // that emits a hard-reset (\x1b[2J\x1b[3J\x1b[H) would wipe the
     // user's shell scrollback on startup. The Witness Chain's
