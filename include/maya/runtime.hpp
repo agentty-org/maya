@@ -107,11 +107,9 @@ int run_on(H& host, A&&... args) {
 
 // A terminal SHARED with another program's output (a multiplexer): raw
 // bytes in, relayed bytes out, the tty handed back clean. run_on() it.
-// POSIX only: a shared tty is a termios tty (maya/terminal/shared_tty.hpp),
-// and an unguarded include broke every Windows TU that includes runtime.hpp.
-#if !MAYA_OS_WINDOWS
+// Every OS: a termios tty on POSIX, the console (or mintty's pipes) on
+// Windows (maya/terminal/shared_tty.hpp).
 #include "host/shared.hpp"
-#endif
 
 namespace maya {
 
@@ -211,6 +209,38 @@ using ::jaal::platform::signal_set;
 using ::jaal::borrowed_handle;
 using ::jaal::owned_handle;
 using ::jaal::platform::duplicate_handle;
+using ::jaal::platform::native_handle;
+// A pseudo-terminal: forkpty on POSIX, ConPTY on Windows.
+using ::jaal::platform::native_pty;
+using ::jaal::platform::pty_spec;
+using ::jaal::platform::default_shell;
+using ::jaal::platform::process_name;
+using ::jaal::platform::process_cwd;
+// Local sockets: AF_UNIX on every OS (afunix on Windows).
+using ::jaal::platform::local_stream;
+using ::jaal::platform::local_listener;
+using ::jaal::platform::can_pass_handles;
+using ::jaal::platform::remove_socket_path;
+using ::jaal::platform::max_socket_path;
+// The user's session: directories, this binary, a detached daemon, std
+// streams as a terminal.
+using ::jaal::platform::home_dir;
+using ::jaal::platform::state_dir;
+using ::jaal::platform::config_dir;
+using ::jaal::platform::runtime_dir;
+using ::jaal::platform::ensure_private_dir;
+using ::jaal::platform::make_parent_dirs;
+using ::jaal::platform::write_file_atomic;
+using ::jaal::platform::path_sep;
+using ::jaal::platform::join_path;
+using ::jaal::platform::current_exe;
+using ::jaal::platform::current_pid;
+using ::jaal::platform::current_dir;
+using ::jaal::platform::spawn_detached;
+using ::jaal::platform::std_is_terminal;
+using ::jaal::platform::std_terminal_size;
+using ::jaal::platform::std_write;
+using ::jaal::platform::cells;
 }  // namespace platform
 
 // ── Test hosts: run a program without a terminal ────────────────────────

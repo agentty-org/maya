@@ -103,6 +103,13 @@ public:
     void on_ready(Cx& cx, const jaal::readiness& r) {
         if (r.token == kTtyToken) {
             const long n = tty_.read(buf_.get(), kBuf);
+#if MAYA_OS_WINDOWS
+            // No SIGWINCH: the console reports a resize in its input queue.
+            if (tty_.take_resize()) {
+                const auto sz = tty_.size();
+                cx.emit(TtyResize{sz.cols, sz.rows});
+            }
+#endif
             if (n > 0) {
                 cx.emit(TtyInput{std::string(buf_.get(), static_cast<std::size_t>(n)), now_ms()});
             } else if (n < 0 || r.hangup) {

@@ -12,11 +12,96 @@
 // (host/shared.hpp) runs a program on it.
 //
 // No jaal here: this is the device; the host is where maya meets jaal.
+//
+// Two implementations, one interface: the termios one below, and on Windows
+// the console's (VT input and output modes, input records read through the
+// reactor's console handle; its body is in src/terminal/shared_tty_win32.cpp
+// so <windows.h> never reaches an app's headers).
 
 #include "../platform/detect.hpp"
 
+#if MAYA_OS_WINDOWS
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+
+namespace maya {
+
+namespace detail::shared_tty {
+inline constexpr char kReset[] =
+    "\x1b[?2026l\x1b[0m\x1b[?1049l\x1b[?25h\x1b[0 q\x1b[?2004l\x1b[?1l\x1b>"
+    "\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2029l\x1b[?1004l\x1b[<99u\x1b[=0;1u\x1b[>4m";
+}  // namespace detail::shared_tty
+
+class SharedTty {
+public:
+    struct Size { int cols = 80, rows = 24; };
+
+    [[nodiscard]] static constexpr std::string_view reset_modes() noexcept {
+        return {detail::shared_tty::kReset, sizeof detail::shared_tty::kReset - 1};
+    }
+
+    SharedTty() = default;
+    SharedTty(const SharedTty&) = delete;
+    SharedTty& operator=(const SharedTty&) = delete;
+    ~SharedTty() { cooked(); }
+
+    /// Take the console (or, under mintty/MSYS2, the pty pipes): VT input
+    /// and output, nothing echoed, no line editing, Ctrl+C as a byte, UTF-8.
+    /// Armed so a crash gives it back. False if stdin isn't a terminal.
+    /// (`in`/`out` are the standard stream numbers, for the POSIX signature.)
+    [[nodiscard]] bool open(int in = 0, int out = 1) noexcept;
+
+    [[nodiscard]] bool raw() const noexcept { return raw_; }
+    /// What the reactor watches: the console input handle (signalled while
+    /// records wait) or the input pipe.
+    [[nodiscard]] void* input_handle() const noexcept { return in_; }
+    [[nodiscard]] void* output_handle() const noexcept { return out_; }
+
+    [[nodiscard]] Size size() const noexcept;
+
+    /// One read of what's there: >0 bytes, 0 = nothing typed after all (a
+    /// focus or resize record; see take_resize), -1 = the terminal is gone.
+    [[nodiscard]] long read(char* buf, std::size_t cap) noexcept;
+    /// Did a read see the window change size since the last call? (Windows
+    /// has no SIGWINCH: the console says so in its input queue.)
+    [[nodiscard]] bool take_resize() noexcept {
+        const bool r = resized_;
+        resized_ = false;
+        return r;
+    }
+
+    void write(std::string_view bytes) noexcept;
+    void drain_reports() noexcept;
+    void release(std::string_view goodbye) noexcept {
+        if (!raw_) return;
+        write(goodbye);
+        write(reset_modes());
+        drain_reports();
+        cooked();
+    }
+    void cooked() noexcept;
+    static void swallow_reports(int in = 0) noexcept;
+
+private:
+    void* in_ = nullptr;
+    void* out_ = nullptr;
+    bool console_ = false;      // false: mintty's pipes, raw already
+    bool raw_ = false;
+    bool resized_ = false;
+    unsigned long in_mode_ = 0, out_mode_ = 0;
+    unsigned in_cp_ = 0, out_cp_ = 0;
+    wchar_t high_ = 0;          // a surrogate waiting for its other half
+    Size last_{};
+};
+
+}  // namespace maya
+
+#else  // POSIX
+
 #if !MAYA_PLATFORM_POSIX && !MAYA_PLATFORM_MACOS
-#error "maya::SharedTty is POSIX-only (a shared tty is a termios tty)"
+#error "maya::SharedTty: no terminal backend for this OS"
 #endif
 
 #include <cerrno>
@@ -225,3 +310,5 @@ private:
 };
 
 }  // namespace maya
+
+#endif  // POSIX
