@@ -1004,10 +1004,15 @@ set_tests_properties(
             set_tests_properties(test_host PROPERTIES TIMEOUT 120)
 
             # test_shared_host: maya::shared_host (a terminal shared with
-            # relayed output, a multiplexer's shape) in a real pty.
-            if(NOT MAYA_TARGET_WINDOWS AND NOT MAYA_TARGET_APPLE)
+            # relayed output, a multiplexer's shape) in a real pty. macOS
+            # too: its crash rescue is where macOS differs (a sent SIGSEGV
+            # looks like a fault there), and forkpty is in libSystem.
+            if(NOT MAYA_TARGET_WINDOWS)
                 add_executable(test_shared_host tests/test_shared_host.cpp)
-                target_link_libraries(test_shared_host PRIVATE maya_app util)
+                target_link_libraries(test_shared_host PRIVATE maya_app)
+                if(NOT MAYA_TARGET_APPLE)
+                    target_link_libraries(test_shared_host PRIVATE util)
+                endif()
                 if(MAYA_APP_STD_FLAG)
                     target_compile_options(test_shared_host PRIVATE ${MAYA_APP_STD_FLAG})
                 endif()
