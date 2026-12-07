@@ -28,8 +28,11 @@ namespace maya::placed {
 
 /// A colour that is the terminal's own default (SGR 39 / 49), not an RGB.
 inline constexpr std::uint32_t kDefault = 0x1000000;
+/// `kIndexed | n`: entry n of the terminal's 256-colour palette (SGR 38;5;n),
+/// for terminals that can't show 24-bit colour (macOS Terminal before 26).
+inline constexpr std::uint32_t kIndexed = 0x2000000;
 
-/// What a cell looks like: 0xRRGGBB colours (or kDefault), attributes.
+/// What a cell looks like: 0xRRGGBB colours (or kDefault, or kIndexed | n), attributes.
 struct Pen {
     std::uint32_t fg = kDefault, bg = kDefault;
     bool bold = false, dim = false, italic = false, underline = false;
@@ -76,8 +79,10 @@ inline void sgr(std::string& out, const Pen& p) {
     if (p.italic) out += ";3";
     if (p.underline) out += ";4";
     if (p.fg == kDefault) out += ";39";
+    else if (p.fg & kIndexed) { out += ";38;5;"; detail::put_uint(out, p.fg & 255); }
     else { out += ";38;2;"; detail::put_rgb(out, p.fg); }
     if (p.bg == kDefault) out += ";49m";
+    else if (p.bg & kIndexed) { out += ";48;5;"; detail::put_uint(out, p.bg & 255); out += 'm'; }
     else { out += ";48;2;"; detail::put_rgb(out, p.bg); out += 'm'; }
 }
 

@@ -48,6 +48,11 @@ void test_place_and_colours() {
     CHECK(out.find("\x1b[0;39;49ma") != std::string::npos);               // defaults: 39 / 49
     CHECK(out.find("\x1b[0;1;38;2;16;32;48;49mb") != std::string::npos);  // bold, RGB fg
     CHECK(out.ends_with("\x1b[0m"));
+    // a 256-colour terminal: palette entries, 38;5 / 48;5
+    g[1].pen = {maya::placed::kIndexed | 183, maya::placed::kIndexed | 235, false, false, false, false};
+    out.clear();
+    maya::placed::emit(out, std::span<const C>(g), 2, 1, 0, V{});
+    CHECK(out.find("\x1b[0;38;5;183;48;5;235mb") != std::string::npos);
 }
 
 void test_wide_glyphs() {

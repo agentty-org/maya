@@ -67,9 +67,21 @@ inline void rescue(int sig, siginfo_t* info, void*) {
     // the right exit status; a sanitizer: its report). A real fault re-runs
     // the instruction when we return, which lands there with the details; a
     // signal that was sent (kill, abort) is sent again.
+    //
+    // Linux tells them apart: kill() and raise() say si_code SI_USER (<= 0).
+    // macOS doesn't: `kill -SEGV` arrives with the same si_code (2) and
+    // si_addr (0) as a null dereference. Returning there left the process
+    // running with its terminal reset -- a window that no longer answered.
+    // So on macOS it's always raised again: a real fault still dies of it
+    // (only the sanitizer's fault address is lost).
     for (std::size_t i = 0; i < std::size(kFatal); ++i)
         if (kFatal[i] == sig) ::sigaction(sig, &g_old[i], nullptr);
+#if MAYA_PLATFORM_MACOS
+    const bool fault = false;
+    (void)info;
+#else
     const bool fault = (sig == SIGSEGV || sig == SIGBUS || sig == SIGFPE || sig == SIGILL) && info && info->si_code > 0;
+#endif
     if (!fault) ::raise(sig);
 }
 }  // namespace detail::shared_tty
