@@ -83,6 +83,11 @@ public:
     }
     void cooked() noexcept;
     static void swallow_reports(int in = 0) noexcept;
+    /// Passing the terminal on across an exec (an upgrade in place) needs
+    /// one process to become another: not here. "" (the caller gives the
+    /// terminal back the usual way, and the next program takes it anew).
+    [[nodiscard]] std::string pass_on() noexcept { return {}; }
+    [[nodiscard]] bool open(int in, int out, std::string_view) noexcept { return open(in, out); }
 
 private:
     void* in_ = nullptr;
@@ -132,6 +137,7 @@ private:
 #include <cstddef>
 #include <cstring>
 #include <iterator>
+#include <string>
 #include <string_view>
 
 #include <poll.h>
@@ -308,6 +314,45 @@ public:
         if (!raw_) return;
         ::tcsetattr(in_, TCSAFLUSH, &saved_);
         raw_ = false;
+    }
+
+    /// Pass the terminal on to the program this one execs next (an upgrade
+    /// in place), exactly as it is: still raw, no mode reset, nothing read
+    /// or flushed -- keys typed meanwhile wait in the terminal for it. The
+    /// rescue is disarmed (it's the next program's to arm). Returns what that
+    /// program's open(in, out, token) takes: the modes to give back at the
+    /// very end, which this process never got to.
+    [[nodiscard]] std::string pass_on() noexcept {
+        detail::shared_tty::g_armed = 0;
+        if (!raw_) return {};
+        raw_ = false;  // (not ours to give back any more)
+        static constexpr char hex[] = "0123456789abcdef";
+        std::string token = "tty1:";
+        const auto* p = reinterpret_cast<const unsigned char*>(&saved_);
+        for (std::size_t i = 0; i < sizeof saved_; ++i) {
+            token += hex[p[i] >> 4];
+            token += hex[p[i] & 15];
+        }
+        return token;
+    }
+
+    /// Take a terminal passed on by pass_on() (the program before this one,
+    /// in this process): raw as it is, armed, and at the end the modes it
+    /// had before that program took it. A token that doesn't read takes the
+    /// terminal anew (open()).
+    [[nodiscard]] bool open(int in, int out, std::string_view token) noexcept {
+        termios saved{};
+        constexpr std::string_view tag = "tty1:";
+        if (!token.starts_with(tag) || token.size() != tag.size() + 2 * sizeof saved) return open(in, out);
+        auto* p = reinterpret_cast<unsigned char*>(&saved);
+        for (std::size_t i = 0; i < sizeof saved; ++i) {
+            const auto nib = [](char c) { return c >= 'a' ? c - 'a' + 10 : c - '0'; };
+            p[i] = static_cast<unsigned char>(nib(token[tag.size() + 2 * i]) << 4 | nib(token[tag.size() + 2 * i + 1]));
+        }
+        if (!open(in, out)) return false;  // (raw again -- it was -- and armed)
+        saved_ = saved;
+        detail::shared_tty::g_saved = saved;
+        return true;
     }
 
     /// Raw for a moment, to swallow a dead session's reports (a child that

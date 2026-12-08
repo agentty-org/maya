@@ -35,6 +35,7 @@
 // extension's events) through on(model, event), as any maya program does.
 
 #include <chrono>
+#include <concepts>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -134,8 +135,12 @@ public:
     using Ext::handle;   // the app's own effects
 
     /// The program ended (quit, a signal, the terminal gone): the app's last
-    /// bytes, then every mode back to the terminal's own, cooked mode.
+    /// bytes, then every mode back to the terminal's own, cooked mode --
+    /// unless the app is passing the terminal on as it is (an upgrade in
+    /// place: keeps_terminal(), then tty().pass_on() and exec).
     void release() {
+        if constexpr (requires(Ext& e) { { e.keeps_terminal() } -> std::convertible_to<bool>; })
+            if (Ext::keeps_terminal()) return;
         std::string bye;
         if constexpr (requires(Ext& e) { e.goodbye(); }) bye = Ext::goodbye();
         tty_.release(bye);
